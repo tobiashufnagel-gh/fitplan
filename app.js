@@ -508,6 +508,7 @@ function vHeute() {
     <div class="card">
       <h2>${W.icon} Heutiges Training</h2>
       <h3>${W.n}${wo.min ? ` · ${wo.min} Min.` : ''}</h3>
+      ${wo.type !== 'ruhe' ? `<div class="row" style="margin:6px 0">${startBtn(wk, i, wo)}<span class="small muted">mit Timer, Ansagen & Übungsbildern</span></div>` : ''}
       <p class="small muted">${W.desc}</p>
       ${wo.type === 'kraft' ? exerciseTable(wk) : ''}
       ${wo.type !== 'ruhe' ? `
@@ -654,9 +655,176 @@ function shareText() {
 
 function exerciseTable(wk) {
   const lv = S.profile.level === 'fort' ? 1 : 0, sets = kraftSets(wk);
-  return `<table class="ex">${EXERCISES.map(e => `<tr><td>${e[lv]}</td><td class="muted" style="white-space:nowrap">${sets} × ${e[2 + lv]}</td></tr>`).join('')}</table>
+  return `<table class="ex">${EXERCISES.map(e => `<tr><td>${animSvg(e[4].a[lv], 'small')}</td><td>${e[lv]}</td><td class="muted" style="white-space:nowrap">${sets} × ${e[2 + lv]}</td></tr>`).join('')}</table>
   <p class="small muted">Vorher 5 Min. aufwärmen (Marschieren auf der Stelle, Armkreisen). Bei Schmerzen abbrechen.</p>`;
 }
+
+/* ---------- Geführtes Training: Timer, Ansagen, Animationen ---------- */
+const fmtClock = s => { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${z(t % 60)}`; };
+// Baut die Abfolge der Schritte für eine Einheit
+function buildSteps(wo, wk) {
+  const lv = S.profile.level === 'fort' ? 1 : 0, steps = [];
+  if (wo.type === 'kraft') {
+    WARMUP.forEach(([n, sec, a, tip], i) => steps.push({ kind: 'warm', n, sec, anim: a, cues: [tip], label: `Aufwärmen ${i + 1}/${WARMUP.length}` }));
+    const rounds = kraftSets(wk), work = lv ? 45 : 40, rest = lv ? 15 : 20;
+    for (let r = 0; r < rounds; r++) {
+      EXERCISES.forEach((e, i) => {
+        const hold = e[4].hold, sec = hold ? (lv ? 40 : 20) : work;
+        steps.push({ kind: 'work', n: e[lv], sec, anim: e[4].a[lv], cues: e[4].cues, q: e[4].q,
+          target: hold ? `${sec} Sek. halten` : `ca. ${e[2 + lv]} Wdh. – in ruhigem Tempo`,
+          label: `Runde ${r + 1}/${rounds} · Übung ${i + 1}/${EXERCISES.length}` });
+        const last = i === EXERCISES.length - 1;
+        if (!(last && r === rounds - 1)) steps.push({ kind: 'rest', n: last ? 'Rundenpause' : 'Pause', sec: last ? 75 : rest + (hold ? 10 : 0), label: last ? `Runde ${r + 1} geschafft!` : 'Kurz durchatmen' });
+      });
+    }
+    COOLDOWN.forEach(([n, sec, a, tip]) => steps.push({ kind: 'warm', n, sec, anim: a, cues: [tip], label: 'Abschluss' }));
+  } else if (wo.type === 'intervall') {
+    const total = wo.min * 60, warm = 300, cool = 300;
+    steps.push({ kind: 'warm', n: 'Locker einlaufen', sec: warm, anim: 'march', cues: ['Gemütliches Tempo, Schultern locker'], label: 'Aufwärmen' });
+    let left = total - warm - cool, k = 1;
+    while (left >= 60) {
+      const a = Math.min(180, left); steps.push({ kind: 'work', n: 'Zügig gehen', sec: a, anim: 'march', cues: ['Flott, du kannst noch sprechen'], label: `Intervall ${k}` }); left -= a;
+      if (left < 60) break;
+      const b = Math.min(120, left); steps.push({ kind: 'work', n: 'Sehr schnell / bergauf', sec: b, anim: 'march', cues: ['Arme kräftig mitschwingen', 'Atmung wird deutlich schneller'], label: `Intervall ${k}`, fast: true }); left -= b; k++;
+    }
+    steps.push({ kind: 'warm', n: 'Locker auslaufen', sec: cool + Math.max(0, left), anim: 'march', cues: ['Puls langsam runterkommen lassen'], label: 'Abschluss' });
+  } else {
+    const W = WORKOUTS[wo.type];
+    steps.push({ kind: 'work', n: W.n, sec: wo.min * 60, anim: wo.type === 'mobil' ? 'arms' : 'march', cues: [W.desc], label: 'Ausdauer', long: true });
+  }
+  return steps;
+}
+
+let RUN = null;
+let audioCtx = null, wakeLock = null;
+function beep(freq = 880, dur = 0.12) {
+  if (!RUN || !RUN.sound) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0.25, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* kein Ton möglich */ }
+}
+function say(text) {
+  if (!RUN || !RUN.sound || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'de-DE'; u.rate = 1.02;
+  const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('de'));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { /* egal */ } };
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* nicht unterstützt */ }
+}
+document.addEventListener('visibilitychange', () => { if (RUN && !RUN.finished && document.visibilityState === 'visible') keepAwake(); });
+
+function startRun(wk, di) {
+  const wo = ensureWo(wk)[di];
+  RUN = { wk, di, wo, steps: buildSteps(wo, wk), i: 0, left: 0, paused: false, sound: localStorage.getItem('fitplan_sound') !== '0', finished: false, startedAt: Date.now() };
+  // Ton & Sprache müssen durch einen Tipp freigeschaltet werden (iOS)
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* egal */ }
+  keepAwake();
+  document.body.classList.add('running');
+  enterStep(0);
+  RUN.timer = setInterval(tick, 250);
+}
+function enterStep(i) {
+  RUN.i = i; RUN.left = RUN.steps[i].sec; RUN.last = Date.now(); RUN.spoken = {};
+  const st = RUN.steps[i], nx = RUN.steps[i + 1];
+  let text;
+  if (st.kind === 'rest') text = `${st.n}. ${nx ? 'Als Nächstes: ' + nx.n : ''}`;
+  else if (st.long) text = `${st.n}. ${Math.round(st.sec / 60)} Minuten. Los geht's!`;
+  else text = `${st.n}. ${st.sec >= 120 ? Math.round(st.sec / 60) + ' Minuten' : st.sec + ' Sekunden'}.`;
+  say(text);
+  vibrate(st.kind === 'rest' ? [80] : [120, 60, 120]);
+  renderRunner();
+}
+function tick() {
+  if (!RUN || RUN.paused || RUN.finished) return;
+  const now = Date.now(), dt = (now - RUN.last) / 1000; RUN.last = now;
+  const prev = RUN.left; RUN.left -= dt;
+  const st = RUN.steps[RUN.i];
+  // Countdown-Pieptöne bei 3-2-1
+  for (const s of [3, 2, 1]) if (prev > s && RUN.left <= s && st.sec > 8) beep(s === 1 ? 660 : 520);
+  // Bei langen Einheiten: Halbzeit und Restzeit ansagen
+  if (st.sec >= 600) {
+    const marks = { [Math.round(st.sec / 2)]: 'Halbzeit! Weiter so.', 300: 'Noch fünf Minuten.', 60: 'Noch eine Minute.' };
+    for (const m in marks) if (prev > m && RUN.left <= m && !RUN.spoken[m]) { RUN.spoken[m] = 1; say(marks[m]); }
+  } else if (st.kind === 'work' && st.sec >= 30 && prev > st.sec / 2 && RUN.left <= st.sec / 2 && !RUN.spoken.half) {
+    RUN.spoken.half = 1; beep(440, 0.08);
+  }
+  if (RUN.left <= 0) {
+    beep(990, 0.25);
+    if (RUN.i + 1 < RUN.steps.length) enterStep(RUN.i + 1); else finishRun();
+    return;
+  }
+  updateClock();
+}
+function finishRun() {
+  RUN.finished = true; clearInterval(RUN.timer);
+  const wo = S.workouts[RUN.wk][RUN.di]; wo.done = true; save();
+  say('Geschafft! Super gemacht.'); vibrate([200, 100, 200, 100, 300]);
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  renderRunner();
+}
+function stopRun() {
+  if (!RUN) return;
+  clearInterval(RUN.timer);
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  RUN = null; document.body.classList.remove('running');
+  const el = $('#runner'); if (el) el.remove();
+  render();
+}
+function updateClock() {
+  const st = RUN.steps[RUN.i], el = $('#runner');
+  if (!el) return;
+  el.querySelector('.t').textContent = fmtClock(RUN.left);
+  const C = 2 * Math.PI * 84;
+  el.querySelector('.fg').style.strokeDashoffset = String(C * (1 - Math.max(0, RUN.left) / st.sec));
+}
+function renderRunner() {
+  let el = $('#runner');
+  if (!el) { el = document.createElement('div'); el.id = 'runner'; document.body.appendChild(el); }
+  const W = WORKOUTS[RUN.wo.type];
+  if (RUN.finished) {
+    const mins = Math.round((Date.now() - RUN.startedAt) / 60000);
+    el.className = 'runner';
+    el.innerHTML = `<div class="done"><div class="big">🏆</div><h2>Geschafft!</h2>
+      <p>${W.n} · ${mins} Min. · ca. ${num(woKcal(RUN.wo, currentWeight()))} kcal</p>
+      <p class="muted small">Die Einheit ist als erledigt markiert. Trink etwas Wasser – und sei stolz auf dich! 💪</p>
+      <button class="btn primary" data-act="runClose" style="min-height:52px;min-width:160px">Fertig</button></div>`;
+    return;
+  }
+  const st = RUN.steps[RUN.i], nx = RUN.steps[RUN.i + 1], C = 2 * Math.PI * 84;
+  const phase = st.kind === 'rest' ? '⏸ Pause' : st.kind === 'warm' ? '🔥 ' + st.label : (st.fast ? '⚡ ' : '💪 ') + st.label;
+  el.className = `runner ${st.kind === 'rest' ? 'rest' : 'work'} ${RUN.paused ? 'paused' : ''}`;
+  el.innerHTML = `
+    <div class="rtop">
+      <button class="btn icon" data-act="runStop" aria-label="Training beenden">✕</button>
+      ${bar(RUN.i, RUN.steps.length - 1)}
+      <button class="btn icon" data-act="runSound" aria-label="Ton an/aus">${RUN.sound ? '🔊' : '🔇'}</button>
+    </div>
+    <div class="phase">${phase}</div>
+    <h2>${st.kind === 'rest' ? (nx ? 'Gleich: ' + nx.n : st.n) : st.n}</h2>
+    ${st.target ? `<div class="target">${st.target}</div>` : st.kind === 'rest' ? `<div class="target">${st.label}</div>` : ''}
+    ${st.kind === 'rest' ? (nx && nx.anim ? animSvg(nx.anim) : '') : (st.anim ? animSvg(st.anim) : '')}
+    <div class="clock"><svg viewBox="0 0 190 190"><circle class="bg" cx="95" cy="95" r="84"/><circle class="fg" cx="95" cy="95" r="84" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - RUN.left / st.sec)}"/></svg><div class="t">${fmtClock(RUN.left)}</div></div>
+    ${st.kind !== 'rest' && st.cues ? `<ul class="cues">${st.cues.map(c => `<li>${c}</li>`).join('')}</ul>` : ''}
+    ${st.q ? `<div class="vid"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(st.q)}" target="_blank" rel="noopener">▶ Video-Beispiele ansehen (YouTube)</a></div>` : ''}
+    ${st.kind !== 'rest' && nx ? `<div class="next">Als Nächstes: ${nx.kind === 'rest' ? (RUN.steps[RUN.i + 2] ? RUN.steps[RUN.i + 2].n : 'Pause') : nx.n}</div>` : ''}
+    <div class="ctrl">
+      <button class="btn" data-act="runPrev" aria-label="Zurück" ${RUN.i === 0 ? 'disabled' : ''}>⏮</button>
+      <button class="btn primary" data-act="runPause" aria-label="${RUN.paused ? 'Weiter' : 'Pause'}">${RUN.paused ? '▶' : '⏸'}</button>
+      <button class="btn" data-act="runNext" aria-label="Überspringen">⏭</button>
+    </div>`;
+}
+const startBtn = (wk, di, wo) => wo.type === 'ruhe' ? '' :
+  `<button class="btn primary" data-act="runStart" data-wk="${wk}" data-d="${di}">▶ ${wo.done ? 'Nochmal trainieren' : 'Training starten'}</button>`;
 
 function vTraining() {
   const wos = ensureWo(week), w = currentWeight(), ti = week === weekKey(new Date()) ? todayIdx() : -1;
@@ -691,6 +859,7 @@ function vTraining() {
         <label class="row right"><input type="checkbox" class="check" data-act="wodone" data-wk="${week}" data-d="${di}" ${wo.done ? 'checked' : ''}> erledigt</label>` : ''}
       </div>
       <p class="small muted" style="margin:6px 0 0">${W.desc}</p>
+      ${wo.type !== 'ruhe' ? `<div style="margin-top:8px">${startBtn(week, di, wo)}</div>` : ''}
       ${wo.type === 'kraft' ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week)}</details>` : ''}
     </div>`;
   }).join('')}`;
@@ -952,6 +1121,13 @@ document.addEventListener('click', async e => {
       S.bought[period][t.dataset.k] = t.checked ? need : 0;
       save(); break;
     }
+    case 'runStart': startRun(t.dataset.wk, di); return;
+    case 'runPause': RUN.paused = !RUN.paused; RUN.last = Date.now(); if (RUN.paused) { say('Pause'); } renderRunner(); return;
+    case 'runNext': if (RUN.i + 1 < RUN.steps.length) enterStep(RUN.i + 1); else finishRun(); return;
+    case 'runPrev': if (RUN.i > 0) enterStep(RUN.i - 1); return;
+    case 'runSound': RUN.sound = !RUN.sound; localStorage.setItem('fitplan_sound', RUN.sound ? '1' : '0'); if (!RUN.sound && 'speechSynthesis' in window) speechSynthesis.cancel(); renderRunner(); return;
+    case 'runStop': if (!confirm('Training beenden? Der Fortschritt dieser Einheit wird nicht gespeichert.')) return; stopRun(); return;
+    case 'runClose': stopRun(); return;
     case 'feastQuick': {
       S.feasts = S.feasts || [];
       S.feasts.push({ d: t.dataset.d, name: t.dataset.n, mode: t.dataset.m, yearly: false });

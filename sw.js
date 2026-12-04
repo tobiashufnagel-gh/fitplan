@@ -1,7 +1,7 @@
 // Service Worker: macht FitPlan offline nutzbar.
 // Strategie "erst Netz, dann Cache": Updates kommen sofort an, ohne Netz läuft die gespeicherte Version.
-const CACHE = 'fitplan-v5';
-const FILES = ['./', 'index.html', 'styles.css', 'data.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'fitplan-v6';
+const FILES = ['./', 'index.html', 'styles.css', 'data.js', 'anim.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'images/credits.js',
   'images/a1.jpg', 'images/a10.jpg', 'images/a11.jpg', 'images/a2.jpg', 'images/a3.jpg', 'images/a4.jpg', 'images/a5.jpg', 'images/a6.jpg', 'images/a7.jpg', 'images/a8.jpg', 'images/a9.jpg', 'images/f1.jpg', 'images/f2.jpg', 'images/f3.jpg', 'images/f4.jpg', 'images/f5.jpg', 'images/f6.jpg', 'images/f7.jpg', 'images/m1.jpg', 'images/m10.jpg', 'images/m11.jpg', 'images/m12.jpg', 'images/m2.jpg', 'images/m3.jpg', 'images/m4.jpg', 'images/m5.jpg', 'images/m6.jpg', 'images/m7.jpg', 'images/m8.jpg', 'images/m9.jpg', 'images/s1.jpg', 'images/s2.jpg', 'images/s3.jpg', 'images/s5.jpg', 'images/s6.jpg'];
 

@@ -229,13 +229,32 @@ const WORKOUTS = {
                desc: 'Erholung ist Teil des Trainings. Trotzdem in Bewegung bleiben: Ziel 6.000–8.000 Schritte.' },
 };
 
-// Kraftübungen: [Einsteiger-Variante, Fortgeschrittenen-Variante, Wiederholungen Einsteiger, Wdh. Fortgeschritten]
+// Kraftübungen: [Einsteiger-Variante, Fortgeschrittenen-Variante, Wdh. Einsteiger, Wdh. Fortgeschritten,
+//   { a: [Animation Einsteiger, Animation Fortgeschritten], hold: Halteübung?, cues: Technik-Tipps, q: Video-Suchbegriff }]
 const EXERCISES = [
-  ['Kniebeuge auf einen Stuhl (hinsetzen & aufstehen)', 'Kniebeugen frei', '10–12', '12–15'],
-  ['Liegestütz an der Wand/Tischkante', 'Liegestütz auf den Knien', '8–10', '10–12'],
-  ['Glute Bridge (Becken heben, Rückenlage)', 'Glute Bridge mit 2 Sek. halten', '12–15', '15'],
-  ['Rudern mit Wasserflaschen oder Band', 'Rudern mit Rucksack/Kurzhanteln', '12', '12–15'],
-  ['Ausfallschritt mit Stuhl als Halt', 'Ausfallschritte im Wechsel', '6–8 je Seite', '10 je Seite'],
-  ['Unterarmstütz auf den Knien', 'Unterarmstütz (Plank)', '20 Sek.', '40 Sek.'],
-  ['Bird-Dog (Vierfüßlerstand)', 'Bird-Dog mit 3 Sek. halten', '8 je Seite', '10 je Seite'],
+  ['Kniebeuge auf einen Stuhl (hinsetzen & aufstehen)', 'Kniebeugen frei', '10–12', '12–15',
+    { a: ['squatChair', 'squat'], cues: ['Füße hüftbreit, Gewicht auf den Fersen', 'Po nach hinten schieben, als ob du dich setzt', 'Knie zeigen in Richtung Zehen'], q: 'Kniebeuge Stuhl Anfänger' }],
+  ['Liegestütz an der Wand/Tischkante', 'Liegestütz auf den Knien', '8–10', '10–12',
+    { a: ['pushWall', 'pushKnee'], cues: ['Hände etwas breiter als die Schultern', 'Körper bleibt gerade wie ein Brett', 'Langsam runter, kräftig wegdrücken'], q: 'Wandliegestütz Anfänger' }],
+  ['Glute Bridge (Becken heben, Rückenlage)', 'Glute Bridge mit 2 Sek. halten', '12–15', '15',
+    { a: ['bridge', 'bridge'], cues: ['Füße nah am Po aufstellen', 'Becken anheben, bis Knie–Hüfte–Schulter eine Linie bilden', 'Oben den Po anspannen'], q: 'Glute Bridge Anleitung' }],
+  ['Rudern mit Wasserflaschen oder Band', 'Rudern mit Rucksack/Kurzhanteln', '12', '12–15',
+    { a: ['row', 'row'], cues: ['Oberkörper nach vorn neigen, Rücken gerade', 'Ellbogen eng am Körper nach hinten ziehen', 'Schulterblätter zusammenführen'], q: 'Rudern Wasserflaschen vorgebeugt' }],
+  ['Ausfallschritt mit Stuhl als Halt', 'Ausfallschritte im Wechsel', '6–8 je Seite', '10 je Seite',
+    { a: ['lungeChair', 'lunge'], cues: ['Großer Schritt, Oberkörper aufrecht', 'Hinteres Knie Richtung Boden senken', 'Vorderes Knie bleibt über dem Fuß'], q: 'Ausfallschritt Anfänger Stuhl' }],
+  ['Unterarmstütz auf den Knien', 'Unterarmstütz (Plank)', '20 Sek.', '40 Sek.',
+    { a: ['plankKnee', 'plank'], hold: true, cues: ['Ellbogen unter den Schultern', 'Bauch und Po anspannen, kein Hohlkreuz', 'Ruhig weiteratmen'], q: 'Unterarmstütz Knie Anfänger' }],
+  ['Bird-Dog (Vierfüßlerstand)', 'Bird-Dog mit 3 Sek. halten', '8 je Seite', '10 je Seite',
+    { a: ['birddog', 'birddog'], cues: ['Hände unter den Schultern, Knie unter der Hüfte', 'Gegenüberliegenden Arm und Bein lang strecken', 'Rücken bleibt flach wie ein Tisch'], q: 'Bird Dog Übung' }],
+];
+
+// Aufwärmen & Abschluss beim geführten Krafttraining [Name, Sekunden, Animation, Tipp]
+const WARMUP = [
+  ['Marschieren auf der Stelle', 150, 'march', 'Knie locker anheben, Arme mitschwingen'],
+  ['Armkreisen', 60, 'arms', 'Große Kreise, erst vorwärts, dann rückwärts'],
+  ['Leichte Kniebeugen', 60, 'squat', 'Nur halbe Tiefe, ganz locker'],
+];
+const COOLDOWN = [
+  ['Lockeres Gehen & Ausschütteln', 60, 'march', 'Puls kommt langsam runter'],
+  ['Dehnen: Oberschenkel & Brust', 90, 'arms', 'Jede Dehnung ca. 20 Sek. halten, ruhig atmen'],
 ];

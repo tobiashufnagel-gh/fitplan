@@ -231,6 +231,56 @@ table.t td.n { text-align: right; }
 .tag.fest { background: #fff1c9; color: #7a5a00; }
 #fform input[type=text] { flex: 1; min-width: 160px; }
 
+/* Übungs-Animationen */
+.anim { display: block; }
+.anim.big { width: 100%; max-width: 300px; height: auto; margin: 0 auto; }
+.anim.small { width: 64px; height: 51px; flex: none; }
+.anim line, .anim circle { stroke: var(--accent); stroke-width: 7; stroke-linecap: round; fill: none; }
+.anim circle { fill: var(--accent); }
+.anim line.far { stroke: #8cc9ad; }
+.anim .ground { stroke: #cfd8d3; stroke-width: 3; }
+.anim .prop { stroke: #9aa7a1; stroke-width: 5; fill: none; stroke-linecap: round; }
+.anim .wall { stroke-width: 8; }
+.anim .wt { fill: #2f6fb0; stroke: none; }
+.anim .pA { animation: poseA 2.6s ease-in-out infinite; }
+.anim .pB { animation: poseB 2.6s ease-in-out infinite; }
+.anim .hold { animation: holdPulse 2s ease-in-out infinite; }
+@keyframes poseA { 0%, 35% { opacity: 1; } 50%, 85% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes poseB { 0%, 35% { opacity: 0; } 50%, 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes holdPulse { 0%, 100% { opacity: 1; } 50% { opacity: .75; } }
+.runner.paused .anim .pose { animation-play-state: paused; }
+.ex td:first-child { width: 70px; }
+
+/* Geführtes Training */
+.runner {
+  position: fixed; inset: 0; z-index: 70; background: var(--card);
+  display: flex; flex-direction: column; padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  max-width: 560px; margin: 0 auto; overflow-y: auto;
+}
+.runner .rtop { display: flex; align-items: center; gap: 10px; }
+.runner .rtop .bar { flex: 1; }
+.runner .phase { text-align: center; margin-top: 10px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.runner.work .phase { color: var(--accent); }
+.runner.rest .phase { color: var(--warn); }
+.runner h2 { text-align: center; font-size: 22px; margin: 4px 0 2px; }
+.runner .target { text-align: center; color: var(--muted); margin-bottom: 6px; }
+.runner .clock { position: relative; width: 190px; height: 190px; margin: 6px auto; }
+.runner .clock svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.runner .clock circle { fill: none; stroke-width: 12; }
+.runner .clock .bg { stroke: var(--bg); }
+.runner .clock .fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
+.runner.rest .clock .fg { stroke: var(--warn); }
+.runner .clock .t { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 46px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.runner .cues { font-size: 14px; margin: 6px 0; padding-left: 20px; }
+.runner .next { text-align: center; font-size: 14px; color: var(--muted); margin: 6px 0 10px; }
+.runner .ctrl { display: flex; justify-content: center; gap: 14px; margin-top: auto; padding-top: 10px; }
+.runner .ctrl .btn { min-width: 64px; min-height: 56px; font-size: 22px; border-radius: 16px; }
+.runner .ctrl .btn.primary { min-width: 96px; }
+.runner .done { text-align: center; margin: auto 0; }
+.runner .done .big { font-size: 64px; }
+body.running { overflow: hidden; }
+.runner .vid { text-align: center; font-size: 13px; }
+
 /* Hinweis-Toast */
 #toast {
   position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px);
