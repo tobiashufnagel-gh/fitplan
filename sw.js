@@ -1,12 +1,12 @@
 // Service Worker: macht FitPlan offline nutzbar.
 // Strategie "erst Netz, dann Cache": Updates kommen sofort an, ohne Netz läuft die gespeicherte Version.
-const CACHE = 'fitplan-v4';
+const CACHE = 'fitplan-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'data.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'images/credits.js',
   'images/a1.jpg', 'images/a10.jpg', 'images/a11.jpg', 'images/a2.jpg', 'images/a3.jpg', 'images/a4.jpg', 'images/a5.jpg', 'images/a6.jpg', 'images/a7.jpg', 'images/a8.jpg', 'images/a9.jpg', 'images/f1.jpg', 'images/f2.jpg', 'images/f3.jpg', 'images/f4.jpg', 'images/f5.jpg', 'images/f6.jpg', 'images/f7.jpg', 'images/m1.jpg', 'images/m10.jpg', 'images/m11.jpg', 'images/m12.jpg', 'images/m2.jpg', 'images/m3.jpg', 'images/m4.jpg', 'images/m5.jpg', 'images/m6.jpg', 'images/m7.jpg', 'images/m8.jpg', 'images/m9.jpg', 'images/s1.jpg', 'images/s2.jpg', 'images/s3.jpg', 'images/s5.jpg', 'images/s6.jpg'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
   self.skipWaiting();
 });
 
@@ -18,8 +18,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  // cache: 'no-cache' = beim Server nachfragen, ob es eine neuere Version gibt (sonst bis zu 10 Min. alter Stand)
   e.respondWith(
-    fetch(req).then(res => {
+    fetch(req.url, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
