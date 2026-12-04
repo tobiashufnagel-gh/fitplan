@@ -32,5 +32,9 @@ const PHOTOS = {
   s3: { by: "Nilo Velez", lic: "CC0", src: "https://wordpress.org/photos/photo/53685c112c/" },
   s5: { by: "Double Bean", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/8102985@N05/7428491122" },
   s6: { by: "vanessa lollipop", lic: "CC BY-SA 2.0", src: "https://www.flickr.com/photos/58450786@N05/8562009028" },
+  m11: { by: "Paul Albertella", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/73915715@N00/6109374703" },
+  m12: { by: "Delicious Adventures", lic: "CC BY 3.0", src: "https://commons.wikimedia.org/w/index.php?curid=144821144" },
+  a10: { by: "adactio", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/74105777@N00/12149680454" },
+  a11: { by: "@joefoodie", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/98178986@N00/3446677562" },
 };
 

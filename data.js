@@ -71,6 +71,23 @@ const ING = {
   honig:        { n: 'Honig',                      k: 304, p: 0.3,  c: 82,   f: 0,   cat: 'sonst' },
 };
 
+// Ballaststoffe in g pro 100 g (Richtwerte)
+const FIBER = {
+  hafer: 10, vkbrot: 7, reis: 1.4, vknudeln: 8, quinoa: 7, wrap: 6, reiswaffel: 3, kartoffel: 2, suesskart: 3,
+  tofu: 2, linsen: 11, kichererbsen: 5, kidney: 6, passiert: 1.5, kokosmilch: 0.5,
+  banane: 2, beeren: 5, apfel: 2.4, brokkoli: 3, paprika: 2, tomate: 1.2, gurke: 0.5, zucchini: 1, spinat: 2.2,
+  salat: 1.3, zwiebel: 1.7, karotte: 2.8, champignon: 2, walnuss: 6.5, chia: 34, erdnussmus: 6,
+};
+// Lebensmittelgruppen für die „ausgewogene Woche“ (DGE-Empfehlungen 2024)
+const GROUP = {
+  haehnchen: 'fleisch', pute: 'fleisch', rinderhack: 'fleisch',
+  lachs: 'fisch', seelachs: 'fisch', thunfisch: 'fisch',
+  linsen: 'huelsen', kichererbsen: 'huelsen', kidney: 'huelsen', tofu: 'huelsen',
+};
+// Zählt zu „Gemüse & Obst“ (Kartoffeln nicht, passierte Tomaten schon)
+const VEGFRUIT = ['banane', 'beeren', 'apfel', 'brokkoli', 'paprika', 'tomate', 'gurke', 'zucchini', 'spinat',
+  'salat', 'zwiebel', 'karotte', 'champignon', 'passiert'];
+
 /*
  * Rezepte – bewusst einfach: 2–5 Hauptzutaten (plus Gewürze), trotzdem ausgewogen
  * (Eiweißquelle + Gemüse/Obst + sättigende Kohlenhydrate oder gesunde Fette).
@@ -161,6 +178,20 @@ const RECIPES = [
   { id: 'a9', t: 'abend', n: 'Tofu-Gemüse-Pfanne', veg: true, min: 20,
     ing: [['tofu', 200], ['brokkoli', 150], ['paprika', 150], ['oel', 10]],
     steps: ['Tofu trocken tupfen, würfeln und in Öl knusprig braten.', 'Brokkoli und Paprika dazugeben und bissfest braten.', 'Mit Sojasauce und etwas Ingwer abschmecken.'] },
+
+  // ---------- Neu: vegetarisch & eiweißreich ----------
+  { id: 'm11', t: 'mittag', n: 'Linsen-Bolognese mit Vollkornnudeln', veg: true, min: 25,
+    ing: [['vknudeln', 70], ['linsen', 50], ['passiert', 250], ['zwiebel', 50], ['kaese', 15]],
+    steps: ['Zwiebel würfeln und anschwitzen, Linsen und passierte Tomaten mit 150 ml Wasser dazugeben.', 'Mit Oregano, Salz und Pfeffer 15 Min. köcheln, bis die Linsen weich sind.', 'Nudeln kochen, mit der Sauce und etwas geriebenem Käse servieren.'] },
+  { id: 'm12', t: 'mittag', n: 'Ofen-Feta mit Kichererbsen & Tomaten', veg: true, min: 25,
+    ing: [['kichererbsen', 200], ['tomate', 250], ['feta', 50], ['vkbrot', 50]],
+    steps: ['Kichererbsen abspülen, mit halbierten Tomaten in eine Auflaufform geben, mit Oregano und Salz würzen.', 'Feta in die Mitte legen und 20 Min. bei 200 °C backen.', 'Alles verrühren und mit Brot servieren.'] },
+  { id: 'a10', t: 'abend', n: 'Shakshuka (Eier in Tomatensauce)', veg: true, min: 20,
+    ing: [['ei', 180], ['passiert', 250], ['paprika', 100], ['vkbrot', 50]],
+    steps: ['Paprika würfeln und anbraten, passierte Tomaten dazu, mit Kreuzkümmel, Paprikapulver und Salz 5 Min. köcheln.', 'Mulden in die Sauce drücken, Eier hineinschlagen.', 'Deckel drauf und ca. 8 Min. stocken lassen. Mit Brot servieren.'] },
+  { id: 'a11', t: 'abend', n: 'Quark-Gemüse-Bowl mit Kartoffeln', veg: true, min: 25,
+    ing: [['kartoffel', 250], ['magerquark', 200], ['brokkoli', 200], ['oel', 5]],
+    steps: ['Kartoffeln kochen, Brokkoli die letzten 5 Min. mitgaren.', 'Quark mit Öl, Salz, Pfeffer, Knoblauch und Kräutern verrühren.', 'Alles zusammen in einer Schüssel anrichten.'] },
 
   // ---------- Snacks ----------
   { id: 's1', t: 'snack', n: 'Apfel mit Erdnussmus', veg: true, min: 2,

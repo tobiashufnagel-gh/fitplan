@@ -221,6 +221,16 @@ table.t td.n { text-align: right; }
 .sortpanel { border-color: var(--accent); }
 .btn:disabled { opacity: .35; cursor: default; }
 
+/* Wochenbilanz & Genusstage */
+.balance .stat { border-left: 4px solid var(--line); }
+.balance .stat.ok { border-left-color: var(--accent); }
+.balance .stat.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.balance .stat .v { font-size: 17px; }
+.feast { background: #fff6e0; border: 1px solid #f3dca0; border-radius: 12px; padding: 10px 12px; margin-top: 8px; color: #5a4410; }
+.feast ul { margin: 6px 0 0; padding-left: 18px; }
+.tag.fest { background: #fff1c9; color: #7a5a00; }
+#fform input[type=text] { flex: 1; min-width: 160px; }
+
 /* Hinweis-Toast */
 #toast {
   position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px);

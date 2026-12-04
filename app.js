@@ -19,7 +19,7 @@ const ACTIVITY = [
 const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
 
 /* ---------- Speicher ---------- */
-const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null });
+const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [] });
 
 /* ---------- Fotos ---------- */
 const hasPhoto = id => typeof PHOTOS !== 'undefined' && !!PHOTOS[id];
@@ -75,8 +75,9 @@ function currentWeight() {
   if (S.weights.length) return [...S.weights].sort((a, b) => a.d.localeCompare(b.d)).at(-1).w;
   return S.profile.weight;
 }
-function calc() {
-  const p = S.profile, w = currentWeight();
+const calc = () => calcFor(currentWeight());
+function calcFor(w) {
+  const p = S.profile;
   const bmr = 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161); // Mifflin-St Jeor
   const tdee = bmr * p.activity;
   const deficit = Math.min(p.rate * 7700 / 7, tdee * 0.25);
@@ -87,8 +88,20 @@ function calc() {
   const carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4));
   const bmi = w / (p.height / 100) ** 2;
   const realDeficit = tdee - target;
-  const weeksToGoal = w > p.goal && realDeficit > 0 ? (w - p.goal) * 7700 / (realDeficit * 7) : 0;
-  return { w, bmr, tdee, target, protein, fat, carbs, bmi, weeksToGoal, realDeficit };
+  return { w, bmr, tdee, target, protein, fat, carbs, bmi, realDeficit };
+}
+// Prognose: Woche für Woche neu gerechnet (mit sinkendem Gewicht sinkt auch der Bedarf).
+// „Realistisch“ rechnet 30 % Puffer ein: Stoffwechselanpassung, Wasser-Schwankungen, Feiertage, Alltag.
+function forecast() {
+  const goal = S.profile.goal;
+  let w = currentWeight(), weeks = 0;
+  if (w <= goal) return null;
+  while (w > goal && weeks < 520) {
+    const d = calcFor(w).realDeficit;
+    if (d < 50) return null;
+    w -= d * 7 / 7700; weeks++;
+  }
+  return { best: weeks, real: Math.round(weeks * 1.3) };
 }
 function bmiLabel(b) {
   if (b < 18.5) return 'Untergewicht';
@@ -108,19 +121,66 @@ function nut(r, f = 1) {
   }
   return o;
 }
+// Erweiterte Werte einer Portion: Ballaststoffe, Gemüse & Obst, Lebensmittelgruppen
+function mealStats(r, f) {
+  const o = Object.assign(nut(r, f), { b: 0, vf: 0, fleisch: 0, fisch: 0, huelsen: 0 });
+  for (const [k, g] of r.ing) {
+    const m = g * f;
+    o.b += (FIBER[k] || 0) * m / 100;
+    if (VEGFRUIT.includes(k)) o.vf += m;
+    if (GROUP[k] === 'fleisch') o.fleisch += m;
+  }
+  if (r.ing.some(([k]) => GROUP[k] === 'fisch')) o.fisch = 1;
+  if (r.ing.some(([k]) => GROUP[k] === 'huelsen')) o.huelsen = 1;
+  return o;
+}
+const groupIcons = r => [r.ing.some(([k]) => GROUP[k] === 'fleisch') ? '🥩' : '', r.ing.some(([k]) => GROUP[k] === 'fisch') ? '🐟' : '', r.ing.some(([k]) => GROUP[k] === 'huelsen') ? '🫘' : ''].join('');
+
 const activeTypes = () => MEALTYPES.filter(m => S.profile.meals == 4 || m.id !== 'snack');
+
+/* ---------- Genusstage (Feiertage, Geburtstage, Feiern) ---------- */
+const HOLIDAYS = [['12-24', 'Heiligabend', 'abend'], ['12-25', '1. Weihnachtstag', 'tag'], ['12-26', '2. Weihnachtstag', 'tag'], ['12-31', 'Silvester', 'abend'], ['01-01', 'Neujahr', 'tag']];
+function feastOf(d) {
+  const s = iso(d);
+  return (S.feasts || []).find(f => f.yearly ? f.d.slice(5) === s.slice(5) : f.d === s) || null;
+}
+// Welche Mahlzeiten an diesem Tag geplant werden (Genusstag: keine bzw. ohne Abendessen)
+function slotsFor(d) {
+  const f = feastOf(d);
+  return activeTypes().filter(mt => !f || (f.mode === 'abend' && mt.id !== 'abend'));
+}
+function nextOccurrence(f) {
+  if (!f.yearly) return f.d;
+  const t = iso(today()), y = today().getFullYear();
+  const cand = `${y}${f.d.slice(4)}`;
+  return cand >= t ? cand : `${y + 1}${f.d.slice(4)}`;
+}
 function factorFor(r, type, target = calc().target) {
   const mt = MEALTYPES.find(m => m.id === type);
   const share = S.profile.meals == 4 ? mt.s4 : mt.s3;
   const raw = target * share / nut(r).k;
   return Math.min(1.8, Math.max(0.6, Math.round(raw * 10) / 10));
 }
-function dayNutrition(day, target) {
-  const o = { k: 0, p: 0, c: 0, f: 0 };
-  for (const mt of activeTypes()) {
-    const r = R(day[mt.id]), n = nut(r, factorFor(r, mt.id, target));
-    o.k += n.k; o.p += n.p; o.c += n.c; o.f += n.f;
+function dayNutrition(date, target) {
+  const day = mealDay(date), o = { k: 0, p: 0, c: 0, f: 0, b: 0, vf: 0, fleisch: 0, fisch: 0, huelsen: 0 };
+  for (const mt of slotsFor(date)) {
+    const r = R(day[mt.id]), s = mealStats(r, factorFor(r, mt.id, target));
+    for (const k in o) o[k] += s[k];
   }
+  return o;
+}
+// Wochenbilanz nach DGE-Empfehlungen (Durchschnitte nur über voll geplante Tage)
+const MEAT_MAX = { dge: 300, mittel: 600, frei: Infinity };
+const meatMax = () => MEAT_MAX[(S.profile && S.profile.meat) || 'dge'];
+const FISH_TARGET = 2, LEG_TARGET = 3, FIBER_TARGET = 30, VF_TARGET = 650;
+function weekBalance(wk) {
+  const t = calc().target, o = { fleisch: 0, fisch: 0, huelsen: 0, k: 0, p: 0, b: 0, vf: 0, full: 0 };
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(parse(wk), i), n = dayNutrition(d, t);
+    o.fleisch += n.fleisch; o.fisch += n.fisch; o.huelsen += n.huelsen;
+    if (!feastOf(d)) { o.full++; o.k += n.k; o.p += n.p; o.b += n.b; o.vf += n.vf; }
+  }
+  for (const k of ['k', 'p', 'b', 'vf']) o[k] = o.full ? o[k] / o.full : 0;
   return o;
 }
 
@@ -131,20 +191,42 @@ function pool(type) {
   const ok = all.filter(r => !S.ban[r.id]);
   return ok.length ? ok : all;
 }
-function pickRecipe(type, avoid) {
-  const p = pool(type);
+// Gewichtete Zufallsauswahl, die die Wochenregeln einhält:
+// Fleisch-Budget nicht überschreiten, 1–2× Fisch und ≥ 3× Hülsenfrüchte bevorzugen, Favoriten öfter.
+function pickBalanced(type, avoid, st, target, mult = 1) {
+  const p = pool(type), max = meatMax();
   let c = p.filter(r => !avoid.includes(r.id));
   if (!c.length) c = p;
-  const weighted = c.flatMap(r => S.fav[r.id] ? [r, r, r] : [r]); // Favoriten kommen öfter dran
-  return weighted[Math.floor(Math.random() * weighted.length)].id;
+  // Fleisch-Budget strikt: Gerichte, die es sprengen würden, fallen raus (sofern es Alternativen gibt)
+  const fits = r => st.fleisch + mealStats(r, factorFor(r, type, target)).fleisch * mult <= max;
+  if (c.some(fits)) c = c.filter(fits);
+  else if (p.some(fits)) c = p.filter(fits);
+  const w = c.map(r => {
+    const s = mealStats(r, factorFor(r, type, target));
+    let x = S.fav[r.id] ? 3 : 1;
+    if (s.fisch) x *= st.fisch < 1 ? 4 : st.fisch < FISH_TARGET ? 2 : 0.1;
+    if (s.huelsen && st.huelsen < LEG_TARGET) x *= 2.5;
+    return x;
+  });
+  let rnd = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < c.length; i++) { rnd -= w[i]; if (rnd <= 0) return c[i].id; }
+  return c[c.length - 1].id;
 }
 function genMeals(wk) {
-  const days = [];
+  const days = [], st = { fleisch: 0, fisch: 0, huelsen: 0 }, target = calc().target;
   for (let i = 0; i < 7; i++) {
+    const date = addDays(parse(wk), i), planned = slotsFor(date).map(m => m.id);
     const d = { eaten: {} };
     for (const mt of MEALTYPES) {
-      if (S.profile.mealprep && mt.id === 'mittag' && i % 2 === 1) { d.mittag = days[i - 1].mittag; continue; }
-      d[mt.id] = pickRecipe(mt.id, days.slice(-3).map(x => x[mt.id]));
+      const prepPair = S.profile.mealprep && mt.id === 'mittag';
+      const isCopy = prepPair && i % 2 === 1, mult = prepPair && !isCopy && i < 6 ? 2 : 1;
+      const id = isCopy ? days[i - 1].mittag : pickBalanced(mt.id, days.slice(-3).map(x => x[mt.id]), st, target, mult);
+      d[mt.id] = id;
+      // Meal-Prep: Die Portion für den Folgetag wird gleich mitgezählt
+      if (!isCopy && planned.includes(mt.id)) {
+        const s = mealStats(R(id), factorFor(R(id), mt.id, target));
+        st.fleisch += s.fleisch * mult; st.fisch += s.fisch * mult; st.huelsen += s.huelsen * mult;
+      }
     }
     days.push(d);
   }
@@ -155,13 +237,20 @@ function ensureMeals(wk) { if (!S.meals[wk]) genMeals(wk); return S.meals[wk]; }
 const mealDay = d => ensureMeals(weekKey(d)).days[wd(d)];
 
 // Nächstes Rezept beim Durchwechseln: der Reihe nach, bevorzugt eines, das diese Woche noch nicht dran war
-function nextRecipe(type, current, weekDays) {
+// Mit Datum wird zusätzlich das Fleisch-Budget der Woche beachtet.
+function nextRecipe(type, current, weekDays, date) {
   const p = pool(type);
   if (p.length < 2) return current;
   const used = new Set(weekDays.map(d => d[type]));
   const start = p.findIndex(r => r.id === current);
   const order = p.slice(start + 1).concat(p.slice(0, start + 1)).filter(r => r.id !== current);
-  return (order.find(r => !used.has(r.id)) || order[0]).id;
+  let fits = () => true;
+  if (date && meatMax() !== Infinity && slotsFor(date).some(m => m.id === type)) {
+    const t = calc().target, cur = R(current);
+    const rest = weekBalance(weekKey(date)).fleisch - mealStats(cur, factorFor(cur, type, t)).fleisch;
+    fits = r => rest + mealStats(r, factorFor(r, type, t)).fleisch <= meatMax();
+  }
+  return (order.find(r => !used.has(r.id) && fits(r)) || order.find(fits) || order.find(r => !used.has(r.id)) || order[0]).id;
 }
 // Setzt ein Rezept für einen Tag (bei Meal-Prep auch für den Partnertag) und meldet Nachkäufe
 function setMeal(date, type, id) {
@@ -193,7 +282,7 @@ function needs(startIso) {
   const s = parse(startIso), e = periodEnd(s), t = calc().target, sum = {};
   for (let d = s; d <= e; d = addDays(d, 1)) {
     const day = mealDay(d);
-    for (const mt of activeTypes()) {
+    for (const mt of slotsFor(d)) {
       const r = R(day[mt.id]), f = factorFor(r, mt.id, t);
       for (const [k, g] of r.ing) sum[k] = (sum[k] || 0) + g * f;
     }
@@ -274,7 +363,13 @@ const stat = (v, l) => `<div class="stat"><div class="v">${v}</div><div class="l
 function goalDate(weeks) {
   if (!weeks) return '–';
   const d = addDays(new Date(), Math.round(weeks * 7));
-  return d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  return d.toLocaleDateString('de-DE', { month: 'short', year: 'numeric' });
+}
+function goalRange() {
+  const f = forecast();
+  if (!f) return '–';
+  const a = goalDate(f.best), b = goalDate(f.real);
+  return a === b ? a : `${a} – ${b}`;
 }
 
 function mealRow(date, mt, target, withCheck) {
@@ -285,10 +380,71 @@ function mealRow(date, mt, target, withCheck) {
     <div class="ic" data-act="recipe" data-date="${ds}" data-t="${mt.id}">${thumb(r)}</div>
     <div class="body" data-act="recipe" data-date="${ds}" data-t="${mt.id}">
       <div class="name">${S.fav[r.id] ? '⭐ ' : ''}${r.n}</div>
-      <div class="meta">${mt.n} · ${num(n.k)} kcal · ${num(n.p)} g Eiweiß${f !== 1 ? ` · Portion ×${num(f, 1)}` : ''}${r.veg ? ' · 🌱' : ''}</div>
+      <div class="meta">${mt.n} · ${num(n.k)} kcal · ${num(n.p)} g Eiweiß${f !== 1 ? ` · Portion ×${num(f, 1)}` : ''} ${groupIcons(r)}${r.veg ? '🌱' : ''}</div>
     </div>
     <button class="btn icon no-print" title="Nächstes Gericht" aria-label="Gericht wechseln" data-act="swap" data-date="${ds}" data-t="${mt.id}">🔄</button>
   </div>`;
+}
+
+/* ---------- Genusstage: Anzeige ---------- */
+const FEAST_TIPS = [
+  'Ein Genusstag macht die Woche nicht kaputt – entscheidend ist der Durchschnitt über Wochen.',
+  'Nicht „vorsparen“: morgens normal und eiweißreich essen, das verhindert Heißhunger am Abend.',
+  'Bewusst auswählen und langsam genießen – ohne schlechtes Gewissen.',
+  'Alkohol bringt viele Kalorien und macht Appetit: zwischendurch Wasser trinken.',
+  'Nach dem Essen 15–20 Min. spazieren gehen – gut für Verdauung und Blutzucker.',
+  'Am nächsten Tag einfach normal nach Plan weiter – keine Hungertage zum „Ausgleichen“.',
+  'Die Waage zeigt danach oft 1–2 kg mehr: vor allem Wasser und Salz, nach 2–3 Tagen wieder weg.',
+];
+function feastBox(date, compact) {
+  const f = feastOf(date), c = calc();
+  if (!f) return '';
+  const tips = compact ? FEAST_TIPS.slice(0, 3) : FEAST_TIPS;
+  return `<div class="feast">
+    <b>🎉 ${f.name}</b> – ${f.mode === 'tag' ? 'Genusstag, heute ist nichts geplant.' : 'das Abendessen ist frei, der Rest läuft nach Plan.'}
+    <div class="small">Zur Orientierung: Dein Erhaltungsbedarf liegt bei ca. ${num(Math.round(c.tdee / 50) * 50)} kcal${f.mode === 'abend' ? ` – fürs Abendessen bleiben im Plan ca. ${num(Math.round(Math.max(0, c.tdee - dayNutrition(date, c.target).k) / 50) * 50)} kcal ohne zuzunehmen` : ''}.</div>
+    <ul class="small">${tips.map(t => `<li>${t}</li>`).join('')}</ul>
+  </div>`;
+}
+
+function vFeasts() {
+  const list = (S.feasts || []).map((f, i) => ({ ...f, i, next: nextOccurrence(f) }))
+    .filter(f => f.next >= iso(today())).sort((a, b) => a.next.localeCompare(b.next));
+  const y = today().getFullYear();
+  const quick = HOLIDAYS.map(([md, name, mode]) => {
+    let d = `${y}-${md}`; if (d < iso(today())) d = `${y + 1}-${md}`;
+    return { d, name, mode };
+  }).filter(h => (parse(h.d) - today()) / 864e5 <= 60 && !feastOf(parse(h.d)));
+  return `<div class="card no-print">
+    <details ${list.length || quick.length ? 'open' : ''}><summary><b>🎉 Genusstage</b> – Feiertage, Geburtstage, Feiern</summary>
+    <p class="small muted">An Genusstagen plant die App nichts (oder nur ohne Abendessen) – es wird dafür auch nichts eingekauft. Studien zeigen: Wer flexibel bleibt statt starr zu verzichten, hält langfristig besser durch.</p>
+    ${quick.length ? `<div class="chips" style="margin-bottom:10px">${quick.map(h => `<button class="btn" data-act="feastQuick" data-d="${h.d}" data-n="${h.name}" data-m="${h.mode}">+ ${h.name} ${dm(parse(h.d))}</button>`).join('')}</div>` : ''}
+    ${list.length ? list.map(f => `<div class="rlist"><span class="rn">${dayLabel(parse(f.next))} · <b>${f.name}</b> <span class="muted small">· ${f.mode === 'tag' ? 'ganzer Tag frei' : 'Abendessen frei'}${f.yearly ? ' · jährlich' : ''}</span></span>
+      <button class="btn icon danger" data-act="feastDel" data-k="${f.i}" aria-label="Entfernen">✕</button></div>`).join('') : '<p class="small muted">Noch keine Genusstage eingetragen.</p>'}
+    <form id="fform" class="row" style="margin-top:10px">
+      <input type="date" name="d" required min="${iso(today())}">
+      <input type="text" name="n" placeholder="z. B. Geburtstag Anna" maxlength="40" required>
+      <select name="m"><option value="tag">ganzer Tag frei</option><option value="abend">nur Abendessen frei</option></select>
+      <label class="row small"><input type="checkbox" name="y"> jährlich</label>
+      <button class="btn primary">Hinzufügen</button>
+    </form>
+    </details>
+  </div>`;
+}
+
+function balanceCard(wk) {
+  const b = weekBalance(wk), max = meatMax(), c = calc();
+  const ok = (good, warn) => good ? 'ok' : warn ? 'warn' : '';
+  const tile = (icon, v, l, cls) => `<div class="stat ${cls}"><div class="v">${icon} ${v}</div><div class="l">${l}</div></div>`;
+  return `<div class="stats balance">
+    ${tile('🥩', `${num(b.fleisch)} g`, max === Infinity ? 'Fleisch/Woche' : `Fleisch/Woche · max. ${max} g`, max === Infinity ? '' : ok(b.fleisch <= max, true))}
+    ${tile('🐟', `${b.fisch}×`, 'Fisch · Ziel 1–2×', ok(b.fisch >= 1, true))}
+    ${tile('🫘', `${b.huelsen}×`, `Hülsenfrüchte · Ziel ≥ ${LEG_TARGET}×`, ok(b.huelsen >= LEG_TARGET, true))}
+    ${tile('🌾', `${num(b.b)} g`, `Ballaststoffe Ø/Tag · Ziel ${FIBER_TARGET} g`, ok(b.b >= FIBER_TARGET * 0.9, true))}
+    ${tile('🥦', `${num(b.vf)} g`, `Gemüse & Obst Ø/Tag · Ziel ${VF_TARGET} g`, ok(b.vf >= VF_TARGET * 0.85, true))}
+    ${tile('💪', `${num(b.p)} g`, `Eiweiß Ø/Tag · Ziel ${c.protein} g`, ok(b.p >= c.protein * 0.9, true))}
+  </div>
+  <p class="small muted" style="margin-bottom:0">Grün = Empfehlung erreicht (DGE 2024), orange = noch Luft nach oben. Beim Würfeln und beim 🔄-Wechsel achtet die App automatisch darauf.</p>`;
 }
 
 /* ---------- Ansichten ---------- */
@@ -319,7 +475,9 @@ function vHeute() {
   const c = calc(), t = today(), wk = weekKey(t), i = todayIdx();
   const day = mealDay(t), wo = ensureWo(wk)[i];
   let eatenK = 0, eatenP = 0;
-  for (const mt of activeTypes()) {
+  const slots = slotsFor(t), feast = feastOf(t);
+  const upcomingFeast = !feast && [1, 2].map(n => addDays(t, n)).find(feastOf);
+  for (const mt of slots) {
     if (day.eaten && day.eaten[mt.id]) { const r = R(day[mt.id]); const n = nut(r, factorFor(r, mt.id, c.target)); eatenK += n.k; eatenP += n.p; }
   }
   const W = WORKOUTS[wo.type];
@@ -328,6 +486,8 @@ function vHeute() {
   const lost = Math.abs(startW - lastW) < 0.05 ? 0 : startW - lastW;
   return `
   <h1>${DAYS_LONG[i]}, ${dm(t)}</h1>
+  ${feast ? `<div class="card">${feastBox(t, false)}</div>` : ''}
+  ${upcomingFeast ? `<div class="card info">🎉 <b>${feastOf(upcomingFeast).name}</b> ist ${(upcomingFeast - t) / 864e5 === 1 ? 'morgen' : 'übermorgen'} – an dem Tag ${feastOf(upcomingFeast).mode === 'tag' ? 'ist nichts geplant' : 'ist das Abendessen frei'}. Bis dahin einfach normal weiter nach Plan.</div>` : ''}
   ${shopReminder()}
   <div class="card">
     <div class="stats">
@@ -342,7 +502,7 @@ function vHeute() {
       <h2>🍽️ Heute essen</h2>
       <div class="row spread small"><span>Gegessen: <b>${num(eatenK)}</b> / ${num(c.target)} kcal</span><span>Eiweiß: ${num(eatenP)} / ${c.protein} g</span></div>
       ${bar(eatenK, c.target)}
-      <div style="margin-top:8px">${activeTypes().map(mt => mealRow(t, mt, c.target, true)).join('')}</div>
+      <div style="margin-top:8px">${slots.length ? slots.map(mt => mealRow(t, mt, c.target, true)).join('') : '<p>🎉 Heute ist nichts geplant – genieß den Tag!</p>'}</div>
       <p class="small muted">Abhaken, wenn gegessen. 🔄 wechselt zum nächsten Gericht, Antippen zeigt Rezept & Auswahl. Viel Wasser trinken (ca. 2–3 Liter).</p>
     </div>
     <div class="card">
@@ -369,22 +529,23 @@ const weightForm = () => `<form id="wform" class="row">
 
 function vErnaehrung() {
   const c = calc(), plan = ensureMeals(week), ti = week === weekKey(new Date()) ? todayIdx() : -1;
-  let wk = 0, wp = 0;
   const days = plan.days.map((day, di) => {
-    const date = addDays(parse(week), di);
-    const dn = dayNutrition(day, c.target); wk += dn.k; wp += dn.p;
+    const date = addDays(parse(week), di), f = feastOf(date);
+    const dn = dayNutrition(date, c.target), slots = slotsFor(date);
     return `<div class="card ${di === ti ? 'today' : ''}" id="day-${iso(date)}">
-      <div class="row spread"><h2>${DAYS_LONG[di]} <span class="muted small">${dm(date)}</span> ${isShopDay(date) ? '<span class="tag">🛒 Einkauf</span>' : ''}</h2>
-      <span class="small muted">${num(dn.k)} kcal · ${num(dn.p)} g E · ${num(dn.c)} g KH · ${num(dn.f)} g F</span></div>
-      ${activeTypes().map(mt => mealRow(date, mt, c.target, false)).join('')}
+      <div class="row spread"><h2>${DAYS_LONG[di]} <span class="muted small">${dm(date)}</span> ${isShopDay(date) ? '<span class="tag">🛒 Einkauf</span>' : ''} ${f ? `<span class="tag fest">🎉 ${f.name}</span>` : ''}</h2>
+      ${slots.length ? `<span class="small muted">${num(dn.k)} kcal · ${num(dn.p)} g Eiweiß · 🌾 ${num(dn.b)} g · 🥦 ${num(dn.vf)} g</span>` : ''}</div>
+      ${slots.map(mt => mealRow(date, mt, c.target, false)).join('')}
+      ${f ? feastBox(date, true) : ''}
     </div>`;
   }).join('');
   return `<h1>🥗 Ernährungsplan</h1>
   ${weekNav()}
   <div class="card no-print">
-    <div><b>Ziel: ${num(c.target)} kcal/Tag</b> <span class="muted small">· Eiweiß ${c.protein} g · KH ${c.carbs} g · Fett ${c.fat} g</span><br>
-    <span class="small muted">Ø Plan: ${num(wk / 7)} kcal und ${num(wp / 7)} g Eiweiß pro Tag. Portionen passen sich automatisch an dein Ziel an.</span></div>
-    <p class="small muted">🔄 = nächstes Gericht · Gericht antippen = Rezept, Auswahlliste, ⭐ Favorit, 🚫 ausschließen. Die Einkaufsliste aktualisiert sich bei jedem Wechsel.</p>
+    <div><b>Ziel: ${num(c.target)} kcal/Tag</b> <span class="muted small">· Eiweiß ${c.protein} g · KH ${c.carbs} g · Fett ${c.fat} g</span></div>
+    <h3 style="margin-top:12px">⚖️ Ausgewogene Woche</h3>
+    ${balanceCard(week)}
+    <p class="small muted">🔄 = nächstes Gericht · Gericht antippen = Rezept, Auswahlliste, ⭐ Favorit, 🚫 ausschließen · 🥩 Fleisch 🐟 Fisch 🫘 Hülsenfrüchte 🌱 vegetarisch. Die Einkaufsliste aktualisiert sich bei jedem Wechsel.</p>
     <div class="row">
       <button class="btn" data-act="regenMeals">🎲 Woche neu würfeln</button>
       <button class="btn" data-act="tab" data-p="einkauf">🛒 Einkaufsliste</button>
@@ -392,6 +553,7 @@ function vErnaehrung() {
     </div>
     ${S.profile.mealprep ? '<p class="info" style="margin-bottom:0">🥡 Meal-Prep aktiv: Das Mittagessen wird jeweils für 2 Tage gekocht. Ein Wechsel gilt für beide Tage.</p>' : ''}
   </div>
+  ${vFeasts()}
   ${days}
   <div class="card no-print">
     <details><summary><b>📖 Meine Rezepte</b> – Favoriten ⭐ & Ausschlüsse 🚫 verwalten</summary>${recipeManager()}</details>
@@ -609,9 +771,10 @@ function vProfil() {
       ${stat(num(c.tdee) + ' kcal', 'Gesamtumsatz (Alltag)')}
       ${stat(num(c.target) + ' kcal', 'Tagesziel')}
       ${stat(c.protein + ' g', 'Eiweiß/Tag')}
-      ${stat(goalDate(c.weeksToGoal), 'Ziel voraussichtlich')}
+      ${stat(goalRange(), 'Ziel voraussichtlich')}
     </div>
-    <p class="small muted" style="margin-bottom:0">Defizit ca. ${num(c.realDeficit)} kcal/Tag. Training kommt als Bonus dazu und beschleunigt das Abnehmen – die Kalorien musst du nicht „zurückessen“.</p></div>`;
+    <p class="small muted" style="margin-bottom:0">Defizit ca. ${num(c.realDeficit)} kcal/Tag. Training kommt als Bonus dazu – die Kalorien musst du nicht „zurückessen“.
+    Die Prognose wird Woche für Woche mit sinkendem Bedarf berechnet; der spätere Wert rechnet einen realistischen Puffer ein (der Körper passt sich an, Feiertage, Alltag). Plateaus von 1–3 Wochen sind normal.</p></div>`;
   }
   const chips = (name, sel) => `<div class="chips">${DAYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`;
   return `<h1>⚙️ ${S.profile ? 'Profil & Einstellungen' : 'Willkommen bei FitPlan!'}</h1>
@@ -630,6 +793,7 @@ function vProfil() {
     <div class="card"><h2>Ernährung & Einkauf</h2><div class="form-grid">
       <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
       <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
+      <label class="f">Fleisch pro Woche ${sel('meat', [['dge', 'max. 300 g (DGE-Empfehlung)'], ['mittel', 'max. 600 g'], ['frei', 'keine Begrenzung']], p.meat || 'dge')}</label>
       <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['1', 'Ja – Mittagessen für 2 Tage vorkochen']], p.mealprep ? '1' : '0')}</label>
     </div>
     <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
@@ -682,7 +846,7 @@ function openRecipe(ctx) {
     .sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n))
     .map(x => `<button class="alt" data-act="choose" data-id="${x.id}">${thumb(x, 'thumb sm')}
       <span class="altt"><span>${S.fav[x.id] ? '⭐ ' : ''}${x.n}</span>
-      <span class="muted small">${num(nut(x, factorFor(x, type)).k)} kcal · ${x.min} Min. · ${x.ing.length} Zutaten${x.veg ? ' · 🌱' : ''}</span></span></button>`).join('') : '';
+      <span class="muted small">${num(nut(x, factorFor(x, type)).k)} kcal · ${x.min} Min. · ${x.ing.length} Zutaten ${groupIcons(x)}${x.veg ? '🌱' : ''}</span></span></button>`).join('') : '';
   const ph = hasPhoto(r.id) ? PHOTOS[r.id] : null;
   $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
     ${ph ? `<div class="hero"><img src="images/${r.id}.jpg" alt="${r.n}"><button class="btn icon close" data-act="close" aria-label="Schließen">✕</button></div>
@@ -752,7 +916,7 @@ document.addEventListener('click', async e => {
     case 'print': window.print(); return;
     case 'swap': {
       const date = parse(t.dataset.date), days = ensureMeals(weekKey(date)).days;
-      setMeal(date, ty, nextRecipe(ty, days[wd(date)][ty], days));
+      setMeal(date, ty, nextRecipe(ty, days[wd(date)][ty], days, date));
       break;
     }
     case 'recipe': openRecipe({ date: t.dataset.date, type: ty }); return;
@@ -788,6 +952,12 @@ document.addEventListener('click', async e => {
       S.bought[period][t.dataset.k] = t.checked ? need : 0;
       save(); break;
     }
+    case 'feastQuick': {
+      S.feasts = S.feasts || [];
+      S.feasts.push({ d: t.dataset.d, name: t.dataset.n, mode: t.dataset.m, yearly: false });
+      save(); toast(`🎉 ${t.dataset.n} eingetragen – an dem Tag wird nichts eingekauft.`); break;
+    }
+    case 'feastDel': S.feasts.splice(Number(t.dataset.k), 1); save(); break;
     case 'sortMode': sortMode = !sortMode; break;
     case 'catUp': case 'catDown': {
       const o = catOrder(), i = o.indexOf(t.dataset.k), j = a === 'catUp' ? i - 1 : i + 1;
@@ -843,6 +1013,14 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target);
+  if (e.target.id === 'fform') {
+    const d = fd.get('d'), name = String(fd.get('n')).trim();
+    if (!d || !name) return;
+    S.feasts = (S.feasts || []).filter(f => !(f.d === d && !f.yearly));
+    S.feasts.push({ d, name, mode: fd.get('m'), yearly: fd.get('y') === 'on' });
+    save(); render(); toast(`🎉 ${name} eingetragen.`);
+    return;
+  }
   if (e.target.id === 'wform') {
     const d = fd.get('d') || iso(new Date()), w = parseFloat(String(fd.get('w')).replace(',', '.'));
     if (!(w > 30)) return;
@@ -853,7 +1031,7 @@ document.addEventListener('submit', e => {
     const p = {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
-      mealprep: fd.get('mealprep') === '1', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
+      mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
     };
     if (!p.shopDays.length) p.shopDays = [5];
@@ -865,7 +1043,7 @@ document.addEventListener('submit', e => {
     }
     const cur = weekKey(new Date());
     const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
-    if (changed('diet') || changed('mealprep')) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (changed('diet') || changed('mealprep') || changed('meat')) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
     tab = old ? 'profil' : 'heute';
