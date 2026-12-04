@@ -1,0 +1,885 @@
+'use strict';
+/* FitPlan – Ernährungs- & Trainingsplaner. Alle Daten bleiben lokal im Browser (localStorage). */
+
+const STORE = 'fitplan_v1';
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const DAYS_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const MEALTYPES = [
+  { id: 'fruehstueck', n: 'Frühstück',   icon: '🌅', s3: 0.30, s4: 0.25 },
+  { id: 'mittag',      n: 'Mittagessen', icon: '🍽️', s3: 0.40, s4: 0.35 },
+  { id: 'abend',       n: 'Abendessen',  icon: '🌙', s3: 0.30, s4: 0.30 },
+  { id: 'snack',       n: 'Snack',       icon: '🍎', s3: 0,    s4: 0.10 },
+];
+const ACTIVITY = [
+  [1.2,   'Überwiegend sitzend (Büro, wenig Bewegung)'],
+  [1.375, 'Leicht aktiv (etwas Gehen im Alltag)'],
+  [1.55,  'Mäßig aktiv (viel auf den Beinen)'],
+  [1.725, 'Sehr aktiv (körperliche Arbeit)'],
+];
+const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
+
+/* ---------- Speicher ---------- */
+const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null });
+
+/* ---------- Fotos ---------- */
+const hasPhoto = id => typeof PHOTOS !== 'undefined' && !!PHOTOS[id];
+const thumb = (r, cls = 'thumb') => hasPhoto(r.id)
+  ? `<img class="${cls}" src="images/${r.id}.jpg" alt="">`
+  : `<span class="${cls} ph">${(MEALTYPES.find(m => m.id === r.t) || {}).icon || '🍽️'}</span>`;
+
+/* ---------- Kategorien-Reihenfolge (wie im eigenen Supermarkt) ---------- */
+const DEFAULT_CAT_ORDER = ['obst', 'getreide', 'milch', 'fleisch', 'konserve', 'sonst'];
+function catOrder() {
+  const o = (S.catOrder || DEFAULT_CAT_ORDER).filter(k => CAT[k]);
+  return o.concat(Object.keys(CAT).filter(k => !o.includes(k)));
+}
+let sortMode = false;
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s && typeof s === 'object') { delete s.shop; return Object.assign(blank(), s); }
+  } catch (e) { /* ignorieren */ }
+  return blank();
+}
+let S = load();
+const save = () => localStorage.setItem(STORE, JSON.stringify(S));
+
+/* ---------- Datum ---------- */
+const z = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
+const today = () => addDays(new Date(), 0);
+const wd = d => (d.getDay() + 6) % 7; // 0 = Montag
+const weekKey = d => iso(addDays(d, -wd(d)));
+const todayIdx = () => wd(new Date());
+const dm = d => `${z(d.getDate())}.${z(d.getMonth() + 1)}.`;
+const dayLabel = d => `${DAYS[wd(d)]} ${dm(d)}`;
+function isoWeek(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dn = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - dn);
+  const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t - y) / 864e5 + 1) / 7);
+}
+const num = (x, dg = 0) => Number(x).toLocaleString('de-DE', { minimumFractionDigits: dg, maximumFractionDigits: dg });
+
+/* ---------- UI-Zustand ---------- */
+let tab = S.profile ? 'heute' : 'profil';
+let week = weekKey(new Date());
+let period = null; // Startdatum des angezeigten Einkaufszeitraums
+const $ = s => document.querySelector(s);
+
+/* ---------- Berechnungen ---------- */
+function currentWeight() {
+  if (S.weights.length) return [...S.weights].sort((a, b) => a.d.localeCompare(b.d)).at(-1).w;
+  return S.profile.weight;
+}
+function calc() {
+  const p = S.profile, w = currentWeight();
+  const bmr = 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161); // Mifflin-St Jeor
+  const tdee = bmr * p.activity;
+  const deficit = Math.min(p.rate * 7700 / 7, tdee * 0.25);
+  const floor = p.sex === 'm' ? 1500 : 1200;
+  const target = Math.max(Math.round((tdee - deficit) / 10) * 10, floor);
+  const protein = Math.round(1.6 * p.goal); // ~1,6 g pro kg Zielgewicht schützt die Muskulatur
+  const fat = Math.round(target * 0.3 / 9);
+  const carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4));
+  const bmi = w / (p.height / 100) ** 2;
+  const realDeficit = tdee - target;
+  const weeksToGoal = w > p.goal && realDeficit > 0 ? (w - p.goal) * 7700 / (realDeficit * 7) : 0;
+  return { w, bmr, tdee, target, protein, fat, carbs, bmi, weeksToGoal, realDeficit };
+}
+function bmiLabel(b) {
+  if (b < 18.5) return 'Untergewicht';
+  if (b < 25) return 'Normalgewicht';
+  if (b < 30) return 'Übergewicht';
+  if (b < 35) return 'Adipositas Grad I';
+  if (b < 40) return 'Adipositas Grad II';
+  return 'Adipositas Grad III';
+}
+
+const R = id => RECIPES.find(r => r.id === id) || RECIPES[0];
+function nut(r, f = 1) {
+  const o = { k: 0, p: 0, c: 0, f: 0 };
+  for (const [key, g] of r.ing) {
+    const i = ING[key], m = g * f / 100;
+    o.k += i.k * m; o.p += i.p * m; o.c += i.c * m; o.f += i.f * m;
+  }
+  return o;
+}
+const activeTypes = () => MEALTYPES.filter(m => S.profile.meals == 4 || m.id !== 'snack');
+function factorFor(r, type, target = calc().target) {
+  const mt = MEALTYPES.find(m => m.id === type);
+  const share = S.profile.meals == 4 ? mt.s4 : mt.s3;
+  const raw = target * share / nut(r).k;
+  return Math.min(1.8, Math.max(0.6, Math.round(raw * 10) / 10));
+}
+function dayNutrition(day, target) {
+  const o = { k: 0, p: 0, c: 0, f: 0 };
+  for (const mt of activeTypes()) {
+    const r = R(day[mt.id]), n = nut(r, factorFor(r, mt.id, target));
+    o.k += n.k; o.p += n.p; o.c += n.c; o.f += n.f;
+  }
+  return o;
+}
+
+/* ---------- Ernährungsplan ---------- */
+// Rezepte, die zur Ernährungsweise passen und nicht ausgeschlossen sind
+function pool(type) {
+  const all = RECIPES.filter(r => r.t === type && (S.profile.diet !== 'veg' || r.veg));
+  const ok = all.filter(r => !S.ban[r.id]);
+  return ok.length ? ok : all;
+}
+function pickRecipe(type, avoid) {
+  const p = pool(type);
+  let c = p.filter(r => !avoid.includes(r.id));
+  if (!c.length) c = p;
+  const weighted = c.flatMap(r => S.fav[r.id] ? [r, r, r] : [r]); // Favoriten kommen öfter dran
+  return weighted[Math.floor(Math.random() * weighted.length)].id;
+}
+function genMeals(wk) {
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = { eaten: {} };
+    for (const mt of MEALTYPES) {
+      if (S.profile.mealprep && mt.id === 'mittag' && i % 2 === 1) { d.mittag = days[i - 1].mittag; continue; }
+      d[mt.id] = pickRecipe(mt.id, days.slice(-3).map(x => x[mt.id]));
+    }
+    days.push(d);
+  }
+  S.meals[wk] = { days };
+  save();
+}
+function ensureMeals(wk) { if (!S.meals[wk]) genMeals(wk); return S.meals[wk]; }
+const mealDay = d => ensureMeals(weekKey(d)).days[wd(d)];
+
+// Nächstes Rezept beim Durchwechseln: der Reihe nach, bevorzugt eines, das diese Woche noch nicht dran war
+function nextRecipe(type, current, weekDays) {
+  const p = pool(type);
+  if (p.length < 2) return current;
+  const used = new Set(weekDays.map(d => d[type]));
+  const start = p.findIndex(r => r.id === current);
+  const order = p.slice(start + 1).concat(p.slice(0, start + 1)).filter(r => r.id !== current);
+  return (order.find(r => !used.has(r.id)) || order[0]).id;
+}
+// Setzt ein Rezept für einen Tag (bei Meal-Prep auch für den Partnertag) und meldet Nachkäufe
+function setMeal(date, type, id) {
+  const wk = weekKey(date), days = ensureMeals(wk).days, i = wd(date);
+  const targets = [i];
+  if (S.profile.mealprep && type === 'mittag') {
+    const partner = i % 2 === 0 ? i + 1 : i - 1;
+    if (partner >= 0 && partner < 7 && days[partner].mittag === days[i].mittag) targets.push(partner);
+  }
+  for (const t of targets) { days[t][type] = id; if (days[t].eaten) delete days[t].eaten[type]; }
+  save();
+  notifyShortfall(iso(periodStart(date)));
+}
+
+/* ---------- Einkauf ---------- */
+function shopDays() {
+  const s = (S.profile.shopDays || [5]).map(Number);
+  return s.length ? s : [5];
+}
+const isShopDay = d => shopDays().includes(wd(d));
+function periodStart(d) { for (let i = 0; i < 7; i++) { const x = addDays(d, -i); if (isShopDay(x)) return x; } return d; }
+function periodEnd(start) { for (let i = 1; i <= 7; i++) { const x = addDays(start, i); if (isShopDay(x)) return addDays(x, -1); } return addDays(start, 6); }
+// Der nächste anstehende Einkauf (heute, falls heute Einkaufstag ist)
+function upcomingPeriod() { for (let i = 0; i < 7; i++) { const x = addDays(today(), i); if (isShopDay(x)) return iso(x); } return iso(today()); }
+const runningPeriod = () => iso(periodStart(today()));
+
+// Benötigte Mengen (gerundet) für einen Einkaufszeitraum
+function needs(startIso) {
+  const s = parse(startIso), e = periodEnd(s), t = calc().target, sum = {};
+  for (let d = s; d <= e; d = addDays(d, 1)) {
+    const day = mealDay(d);
+    for (const mt of activeTypes()) {
+      const r = R(day[mt.id]), f = factorFor(r, mt.id, t);
+      for (const [k, g] of r.ing) sum[k] = (sum[k] || 0) + g * f;
+    }
+  }
+  for (const k in sum) sum[k] = Math.ceil(sum[k] / 10) * 10;
+  return sum;
+}
+// Status je Artikel: offen, gekauft, nachkaufen
+function shopStatus(startIso) {
+  const need = needs(startIso), bought = S.bought[startIso] || {};
+  const items = Object.keys(need).map(k => {
+    const b = bought[k] || 0, missing = Math.max(0, need[k] - b);
+    return { k, need: need[k], bought: b, missing, state: b === 0 ? 'open' : missing > 0 ? 'more' : 'done' };
+  });
+  const leftovers = Object.keys(bought).filter(k => bought[k] > 0 && !need[k]);
+  return { items, leftovers, started: Object.values(bought).some(v => v > 0) };
+}
+function notifyShortfall(startIso) {
+  if (!S.bought[startIso] || !Object.values(S.bought[startIso]).some(v => v > 0)) return;
+  const more = shopStatus(startIso).items.filter(i => i.state === 'more' || (i.state === 'open'));
+  if (more.length) toast(`🛒 Einkaufsliste angepasst: ${more.length} Artikel ${more.length === 1 ? 'fehlt' : 'fehlen'} noch (${more.slice(0, 3).map(i => ING[i.k].n).join(', ')}${more.length > 3 ? ' …' : ''})`);
+  else toast('🛒 Alles Nötige ist schon eingekauft.');
+}
+function fmtAmount(k, g) {
+  const i = ING[k];
+  return g >= 1000 ? `${num(g / 1000, 1)} ${i.u === 'ml' ? 'l' : 'kg'}` : `${g} ${i.u || 'g'}`;
+}
+const fmtPieces = (k, g) => ING[k].pc ? `≈ ${num(Math.ceil(g / ING[k].pc * 2) / 2, 1).replace(',0', '')} ${ING[k].pcn}` : '';
+
+/* ---------- Trainingsplan ---------- */
+function weekIndex(wk) {
+  const s = weekKey(parse(S.profile.start));
+  return Math.max(0, Math.round((parse(wk) - parse(s)) / (7 * 864e5)));
+}
+function minutesFor(type, wk) {
+  if (type === 'ruhe') return 0;
+  const lv = S.profile.level === 'fort' ? 1 : 0;
+  const base = WORKOUTS[type].min[lv];
+  if (type === 'kraft' || type === 'mobil') return base;
+  const cap = lv ? 75 : 60; // Ausdauer: alle 2 Wochen +5 Minuten
+  return Math.min(base + 5 * Math.floor(weekIndex(wk) / 2), Math.max(cap, base));
+}
+const kraftSets = wk => (S.profile.level === 'fort' || weekIndex(wk) >= 4) ? 3 : 2;
+function genWorkouts(wk) {
+  const sel = S.profile.trainDays.map(Number).sort((a, b) => a - b);
+  const n = sel.length, sc = n >= 5 ? 3 : n >= 2 ? 2 : 0;
+  const kraftDays = new Set();
+  for (let k = 0; k < sc; k++) kraftDays.add(sel[Math.ceil(k * n / sc)]);
+  const pref = S.profile.cardio || 'gehen';
+  let ci = 0;
+  const arr = [];
+  for (let i = 0; i < 7; i++) {
+    let type = 'ruhe';
+    if (sel.includes(i)) {
+      if (kraftDays.has(i)) type = 'kraft';
+      else { type = (S.profile.level === 'fort' && ci % 2 === 1) ? 'intervall' : pref; ci++; }
+    }
+    arr.push({ type, min: minutesFor(type, wk), done: false });
+  }
+  S.workouts[wk] = arr;
+  save();
+}
+function ensureWo(wk) { if (!S.workouts[wk]) genWorkouts(wk); return S.workouts[wk]; }
+const woKcal = (wo, w) => Math.round(WORKOUTS[wo.type].met * w * wo.min / 60);
+
+/* ---------- Bausteine ---------- */
+function weekNav() {
+  const m = parse(week), s = addDays(m, 6);
+  return `<div class="weeknav">
+    <button class="btn" data-act="wprev" aria-label="Vorherige Woche">‹</button>
+    <strong>KW ${isoWeek(m)} · ${dm(m)} – ${dm(s)}</strong>
+    <button class="btn" data-act="wnext" aria-label="Nächste Woche">›</button>
+    ${week !== weekKey(new Date()) ? '<button class="btn" data-act="wtoday">Aktuelle Woche</button>' : ''}
+  </div>`;
+}
+const bar = (val, max) => `<div class="bar ${val > max * 1.05 ? 'over' : ''}"><div style="width:${Math.min(100, max ? val / max * 100 : 0)}%"></div></div>`;
+const stat = (v, l) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+function goalDate(weeks) {
+  if (!weeks) return '–';
+  const d = addDays(new Date(), Math.round(weeks * 7));
+  return d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+}
+
+function mealRow(date, mt, target, withCheck) {
+  const day = mealDay(date), r = R(day[mt.id]), f = factorFor(r, mt.id, target), n = nut(r, f);
+  const eaten = day.eaten && day.eaten[mt.id], ds = iso(date);
+  return `<div class="meal ${withCheck && eaten ? 'done' : ''}">
+    ${withCheck ? `<input type="checkbox" class="check" data-act="eat" data-date="${ds}" data-t="${mt.id}" ${eaten ? 'checked' : ''} aria-label="gegessen">` : ''}
+    <div class="ic" data-act="recipe" data-date="${ds}" data-t="${mt.id}">${thumb(r)}</div>
+    <div class="body" data-act="recipe" data-date="${ds}" data-t="${mt.id}">
+      <div class="name">${S.fav[r.id] ? '⭐ ' : ''}${r.n}</div>
+      <div class="meta">${mt.n} · ${num(n.k)} kcal · ${num(n.p)} g Eiweiß${f !== 1 ? ` · Portion ×${num(f, 1)}` : ''}${r.veg ? ' · 🌱' : ''}</div>
+    </div>
+    <button class="btn icon no-print" title="Nächstes Gericht" aria-label="Gericht wechseln" data-act="swap" data-date="${ds}" data-t="${mt.id}">🔄</button>
+  </div>`;
+}
+
+/* ---------- Ansichten ---------- */
+function shopReminder() {
+  const t = today(), tomorrow = addDays(t, 1);
+  let html = '';
+  // Fehlen nach einem Rezeptwechsel Artikel in einem bereits begonnenen Einkauf?
+  for (const p of new Set([runningPeriod(), upcomingPeriod()])) {
+    const st = shopStatus(p), more = st.items.filter(i => i.state !== 'done');
+    if (st.started && more.length) {
+      html += `<div class="card warnbox"><b>⚠️ Nach Rezeptwechsel ${more.length === 1 ? 'fehlt 1 Artikel' : `fehlen ${more.length} Artikel`}</b> für den Einkauf ${dayLabel(parse(p))} – ${dayLabel(periodEnd(parse(p)))}: ${more.slice(0, 4).map(i => ING[i.k].n).join(', ')}${more.length > 4 ? ' …' : ''}.
+        <div class="row" style="margin-top:8px"><button class="btn primary" data-act="gotoShop" data-p="${p}">Nachkaufliste öffnen</button></div></div>`;
+    }
+  }
+  if (isShopDay(t)) {
+    const s2 = shopStatus(iso(t));
+    const open = s2.items.filter(i => i.state !== 'done').length;
+    if (open) html += `<div class="card info"><b>🛒 Heute ist Einkaufstag!</b> ${open} Artikel für ${dayLabel(t)} – ${dayLabel(periodEnd(t))}.
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="gotoShop" data-p="${iso(t)}">Einkaufsliste öffnen</button></div></div>`;
+  } else if (isShopDay(tomorrow)) {
+    html += `<div class="card info"><b>🛒 Morgen ist Einkaufstag.</b> Jetzt ist der beste Moment, die Gerichte für ${dayLabel(tomorrow)} – ${dayLabel(periodEnd(tomorrow))} durchzusehen und zu tauschen – die Einkaufsliste passt sich automatisch an.
+      <div class="row" style="margin-top:8px"><button class="btn" data-act="gotoPlan" data-p="${iso(tomorrow)}">Gerichte ansehen</button><button class="btn primary" data-act="gotoShop" data-p="${iso(tomorrow)}">Einkaufsliste</button></div></div>`;
+  }
+  return html;
+}
+
+function vHeute() {
+  const c = calc(), t = today(), wk = weekKey(t), i = todayIdx();
+  const day = mealDay(t), wo = ensureWo(wk)[i];
+  let eatenK = 0, eatenP = 0;
+  for (const mt of activeTypes()) {
+    if (day.eaten && day.eaten[mt.id]) { const r = R(day[mt.id]); const n = nut(r, factorFor(r, mt.id, c.target)); eatenK += n.k; eatenP += n.p; }
+  }
+  const W = WORKOUTS[wo.type];
+  const lastW = currentWeight();
+  const startW = S.weights.length ? [...S.weights].sort((a, b) => a.d.localeCompare(b.d))[0].w : S.profile.weight;
+  const lost = Math.abs(startW - lastW) < 0.05 ? 0 : startW - lastW;
+  return `
+  <h1>${DAYS_LONG[i]}, ${dm(t)}</h1>
+  ${shopReminder()}
+  <div class="card">
+    <div class="stats">
+      ${stat(num(c.target) + ' kcal', 'Dein Tagesziel')}
+      ${stat(num(lastW, 1) + ' kg', 'Aktuelles Gewicht')}
+      ${stat((lost > 0 ? '−' : lost < 0 ? '+' : '') + num(Math.abs(lost), 1) + ' kg', 'Seit Start')}
+      ${stat(num(Math.max(0, lastW - S.profile.goal), 1) + ' kg', 'Noch bis zum Ziel')}
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h2>🍽️ Heute essen</h2>
+      <div class="row spread small"><span>Gegessen: <b>${num(eatenK)}</b> / ${num(c.target)} kcal</span><span>Eiweiß: ${num(eatenP)} / ${c.protein} g</span></div>
+      ${bar(eatenK, c.target)}
+      <div style="margin-top:8px">${activeTypes().map(mt => mealRow(t, mt, c.target, true)).join('')}</div>
+      <p class="small muted">Abhaken, wenn gegessen. 🔄 wechselt zum nächsten Gericht, Antippen zeigt Rezept & Auswahl. Viel Wasser trinken (ca. 2–3 Liter).</p>
+    </div>
+    <div class="card">
+      <h2>${W.icon} Heutiges Training</h2>
+      <h3>${W.n}${wo.min ? ` · ${wo.min} Min.` : ''}</h3>
+      <p class="small muted">${W.desc}</p>
+      ${wo.type === 'kraft' ? exerciseTable(wk) : ''}
+      ${wo.type !== 'ruhe' ? `
+        <p class="small">Geschätzter Verbrauch: ca. <b>${num(woKcal(wo, lastW))} kcal</b></p>
+        <label class="row"><input type="checkbox" class="check" data-act="wodone" data-wk="${wk}" data-d="${i}" ${wo.done ? 'checked' : ''}> <b>Erledigt!</b></label>` : ''}
+    </div>
+  </div>
+  <div class="card">
+    <h2>⚖️ Gewicht eintragen</h2>
+    ${weightForm()}
+    <p class="small muted" style="margin-bottom:0">Am besten 1–2× pro Woche, morgens nüchtern.</p>
+  </div>`;
+}
+
+const weightForm = () => `<form id="wform" class="row">
+  <input type="date" name="d" value="${iso(new Date())}" max="${iso(new Date())}">
+  <input type="number" name="w" step="0.1" min="30" max="350" placeholder="kg" inputmode="decimal" required>
+  <button class="btn primary">Speichern</button></form>`;
+
+function vErnaehrung() {
+  const c = calc(), plan = ensureMeals(week), ti = week === weekKey(new Date()) ? todayIdx() : -1;
+  let wk = 0, wp = 0;
+  const days = plan.days.map((day, di) => {
+    const date = addDays(parse(week), di);
+    const dn = dayNutrition(day, c.target); wk += dn.k; wp += dn.p;
+    return `<div class="card ${di === ti ? 'today' : ''}" id="day-${iso(date)}">
+      <div class="row spread"><h2>${DAYS_LONG[di]} <span class="muted small">${dm(date)}</span> ${isShopDay(date) ? '<span class="tag">🛒 Einkauf</span>' : ''}</h2>
+      <span class="small muted">${num(dn.k)} kcal · ${num(dn.p)} g E · ${num(dn.c)} g KH · ${num(dn.f)} g F</span></div>
+      ${activeTypes().map(mt => mealRow(date, mt, c.target, false)).join('')}
+    </div>`;
+  }).join('');
+  return `<h1>🥗 Ernährungsplan</h1>
+  ${weekNav()}
+  <div class="card no-print">
+    <div><b>Ziel: ${num(c.target)} kcal/Tag</b> <span class="muted small">· Eiweiß ${c.protein} g · KH ${c.carbs} g · Fett ${c.fat} g</span><br>
+    <span class="small muted">Ø Plan: ${num(wk / 7)} kcal und ${num(wp / 7)} g Eiweiß pro Tag. Portionen passen sich automatisch an dein Ziel an.</span></div>
+    <p class="small muted">🔄 = nächstes Gericht · Gericht antippen = Rezept, Auswahlliste, ⭐ Favorit, 🚫 ausschließen. Die Einkaufsliste aktualisiert sich bei jedem Wechsel.</p>
+    <div class="row">
+      <button class="btn" data-act="regenMeals">🎲 Woche neu würfeln</button>
+      <button class="btn" data-act="tab" data-p="einkauf">🛒 Einkaufsliste</button>
+      <button class="btn" data-act="print">🖨️ Drucken</button>
+    </div>
+    ${S.profile.mealprep ? '<p class="info" style="margin-bottom:0">🥡 Meal-Prep aktiv: Das Mittagessen wird jeweils für 2 Tage gekocht. Ein Wechsel gilt für beide Tage.</p>' : ''}
+  </div>
+  ${days}
+  <div class="card no-print">
+    <details><summary><b>📖 Meine Rezepte</b> – Favoriten ⭐ & Ausschlüsse 🚫 verwalten</summary>${recipeManager()}</details>
+  </div>`;
+}
+
+function recipeManager() {
+  return MEALTYPES.map(mt => {
+    const list = RECIPES.filter(r => r.t === mt.id && (S.profile.diet !== 'veg' || r.veg));
+    return `<h3 style="margin-top:14px">${mt.icon} ${mt.n}</h3>${list.map(r => `
+      <div class="rlist ${S.ban[r.id] ? 'banned' : ''}">
+        <span data-act="recipeView" data-id="${r.id}">${thumb(r, 'thumb sm')}</span>
+        <span class="rn" data-act="recipeView" data-id="${r.id}">${r.n} <span class="muted small">· ${num(nut(r).k)} kcal Basis · ${r.min} Min.${r.veg ? ' · 🌱' : ''}</span></span>
+        <button class="btn icon ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}" title="Favorit">⭐</button>
+        <button class="btn icon ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}" title="Nicht mehr vorschlagen">🚫</button>
+      </div>`).join('')}`;
+  }).join('');
+}
+
+function vEinkauf() {
+  if (!period) period = upcomingPeriod();
+  const s = parse(period), e = periodEnd(s), st = shopStatus(period);
+  const byState = x => ({ more: 0, open: 1, done: 2 })[x.state];
+  const groups = catOrder().map((cat, ci) => {
+    const items = st.items.filter(x => ING[x.k].cat === cat).sort((a, b) => byState(a) - byState(b) || ING[a.k].n.localeCompare(ING[b.k].n));
+    if (!items.length) return '';
+    return `<div class="card"><h2><span class="catno">${ci + 1}</span> ${CAT[cat]}</h2>${items.map(x => {
+      const amount = x.state === 'more' ? x.missing : x.need;
+      return `<label class="shop-item ${x.state}">
+        <input type="checkbox" class="check" data-act="shop" data-k="${x.k}" ${x.state === 'done' ? 'checked' : ''}>
+        <span class="n">${ING[x.k].n}${x.state === 'more' ? ` <span class="tag warn">nachkaufen</span>` : ''}</span>
+        <span class="amt">${x.state === 'more' ? '+' : ''}${fmtAmount(x.k, amount)}${ING[x.k].pc ? `<br><span class="small">${fmtPieces(x.k, amount)}</span>` : ''}</span>
+      </label>`;
+    }).join('')}</div>`;
+  }).join('');
+  const total = st.items.length, done = st.items.filter(x => x.state === 'done').length, more = st.items.filter(x => x.state === 'more').length;
+  const run = runningPeriod(), runSt = period !== run ? shopStatus(run) : null;
+  const runMissing = runSt && runSt.started ? runSt.items.filter(x => x.state !== 'done').length : 0;
+  const prev = iso(periodStart(addDays(s, -1))), next = iso(addDays(e, 1));
+  const when = period === run ? 'laufender Einkauf' : period > run ? 'nächster Einkauf' : 'vergangen';
+  return `<h1>🛒 Einkaufsliste</h1>
+  <div class="weeknav">
+    <button class="btn" data-act="pnav" data-p="${prev}" aria-label="Vorheriger Einkauf">‹</button>
+    <strong>${dayLabel(s)} – ${dayLabel(e)}<br><span class="small muted">${when}</span></strong>
+    <button class="btn" data-act="pnav" data-p="${next}" aria-label="Nächster Einkauf">›</button>
+  </div>
+  ${runMissing ? `<div class="card warnbox">⚠️ Im laufenden Einkauf (${dayLabel(parse(run))} – ${dayLabel(periodEnd(parse(run)))}) fehlen nach einem Rezeptwechsel ${runMissing} Artikel. <button class="btn" data-act="pnav" data-p="${run}">Anzeigen</button></div>` : ''}
+  <div class="card no-print">
+    <div class="row spread"><span><b>${done} von ${total}</b> erledigt${more ? ` · <span class="tag warn">${more} nachkaufen</span>` : ''}</span></div>
+    ${bar(done, total)}
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" data-act="share">📤 Liste teilen</button>
+      <button class="btn ${sortMode ? 'on' : ''}" data-act="sortMode">↕️ Reihenfolge</button>
+      <button class="btn" data-act="gotoPlan" data-p="${period}">🥗 Gerichte ansehen</button>
+      <button class="btn" data-act="shopReset">Häkchen zurücksetzen</button>
+      <button class="btn" data-act="print">🖨️ Drucken</button>
+    </div>
+    <p class="small muted" style="margin-bottom:0">Mengen für ${Math.round((e - s) / 864e5) + 1} Tage bis zum nächsten Einkauf, passend zu deinen Portionen. Tauschst du ein Gericht, nachdem du schon eingekauft hast, erscheint hier nur noch, was <b>zusätzlich</b> fehlt. Basics wie Salz, Pfeffer, Gewürze, Zitrone, Knoblauch, Essig und Sojasauce sind nicht aufgeführt.</p>
+  </div>
+  ${sortMode ? sortPanel() : ''}
+  <div class="shoplist">${groups}</div>
+  ${st.leftovers.length ? `<div class="card info">♻️ <b>Schon gekauft, aber nicht mehr im Plan:</b> ${st.leftovers.map(k => ING[k].n).join(', ')}. Tipp: Wähle ein Gericht, das diese Zutaten nutzt.</div>` : ''}`;
+}
+
+// Kategorien in die Reihenfolge des eigenen Supermarkts bringen
+function sortPanel() {
+  const o = catOrder();
+  return `<div class="card sortpanel no-print">
+    <h2>↕️ Reihenfolge wie in deinem Supermarkt</h2>
+    <p class="small muted">Mit ▲ ▼ verschieben – die Liste und der geteilte Text folgen dieser Reihenfolge.</p>
+    ${o.map((k, i) => `<div class="sortrow">
+      <span class="catno">${i + 1}</span><span class="sn">${CAT[k]}</span>
+      <button class="btn icon" data-act="catUp" data-k="${k}" ${i === 0 ? 'disabled' : ''} aria-label="nach oben">▲</button>
+      <button class="btn icon" data-act="catDown" data-k="${k}" ${i === o.length - 1 ? 'disabled' : ''} aria-label="nach unten">▼</button>
+    </div>`).join('')}
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" data-act="sortMode">✓ Fertig</button>
+      <button class="btn" data-act="catDefault">Standard wiederherstellen</button>
+    </div>
+  </div>`;
+}
+
+function shareText() {
+  const s = parse(period), st = shopStatus(period);
+  const open = st.items.filter(x => x.state !== 'done');
+  let txt = `🛒 Einkauf ${dayLabel(s)} – ${dayLabel(periodEnd(s))}\n`;
+  for (const cat of catOrder()) {
+    const items = open.filter(x => ING[x.k].cat === cat);
+    if (!items.length) continue;
+    txt += `\n${CAT[cat]}\n`;
+    for (const x of items) {
+      const a = x.state === 'more' ? x.missing : x.need;
+      txt += `☐ ${ING[x.k].n}: ${fmtAmount(x.k, a)}${ING[x.k].pc ? ` (${fmtPieces(x.k, a)})` : ''}\n`;
+    }
+  }
+  return open.length ? txt : txt + '\nAlles erledigt ✅';
+}
+
+function exerciseTable(wk) {
+  const lv = S.profile.level === 'fort' ? 1 : 0, sets = kraftSets(wk);
+  return `<table class="ex">${EXERCISES.map(e => `<tr><td>${e[lv]}</td><td class="muted" style="white-space:nowrap">${sets} × ${e[2 + lv]}</td></tr>`).join('')}</table>
+  <p class="small muted">Vorher 5 Min. aufwärmen (Marschieren auf der Stelle, Armkreisen). Bei Schmerzen abbrechen.</p>`;
+}
+
+function vTraining() {
+  const wos = ensureWo(week), w = currentWeight(), ti = week === weekKey(new Date()) ? todayIdx() : -1;
+  const active = wos.filter(x => x.type !== 'ruhe');
+  const mins = active.reduce((a, x) => a + Number(x.min), 0);
+  const kcal = active.reduce((a, x) => a + woKcal(x, w), 0);
+  const done = active.filter(x => x.done).length;
+  const opts = sel => Object.entries(WORKOUTS).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.icon} ${v.n}</option>`).join('');
+  return `<h1>💪 Trainingsplan</h1>
+  ${weekNav()}
+  <div class="card">
+    <div class="stats">
+      ${stat(`${done}/${active.length}`, 'Einheiten erledigt')}
+      ${stat(num(mins) + ' Min.', 'Geplante Bewegung')}
+      ${stat('≈ ' + num(kcal) + ' kcal', 'Zusätzlicher Verbrauch')}
+      ${stat('Woche ' + (weekIndex(week) + 1), 'seit Start')}
+    </div>
+    <div class="row no-print" style="margin-top:10px">
+      <button class="btn" data-act="regenWo">🔁 Woche neu aus Profil erstellen</button>
+      <button class="btn" data-act="print">🖨️ Drucken</button>
+    </div>
+    <p class="small muted" style="margin-bottom:0">Ziel laut WHO: mind. 150 Min. moderate Bewegung pro Woche plus 2× Kraft. Ausdauer-Einheiten werden alle 2 Wochen automatisch um 5 Min. länger.</p>
+  </div>
+  ${wos.map((wo, di) => {
+    const W = WORKOUTS[wo.type];
+    return `<div class="card ${di === ti ? 'today' : ''}">
+      <div class="wo-head">
+        <span class="day">${DAYS_LONG[di]}</span>
+        <select data-act="woType" data-d="${di}">${opts(wo.type)}</select>
+        ${wo.type !== 'ruhe' ? `<span class="row" style="gap:6px"><input type="number" min="5" max="180" step="5" value="${wo.min}" data-act="woMin" data-d="${di}" inputmode="numeric"> Min.</span>
+        <span class="small muted">≈ ${num(woKcal(wo, w))} kcal</span>
+        <label class="row right"><input type="checkbox" class="check" data-act="wodone" data-wk="${week}" data-d="${di}" ${wo.done ? 'checked' : ''}> erledigt</label>` : ''}
+      </div>
+      <p class="small muted" style="margin:6px 0 0">${W.desc}</p>
+      ${wo.type === 'kraft' ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week)}</details>` : ''}
+    </div>`;
+  }).join('')}`;
+}
+
+function chart() {
+  const pts = [...S.weights].sort((a, b) => a.d.localeCompare(b.d));
+  if (pts.length < 2) return '<p class="muted small">Ab zwei Einträgen erscheint hier dein Verlauf.</p>';
+  const W = 640, H = 240, pl = 44, pr = 12, pt = 12, pb = 28;
+  const t0 = parse(pts[0].d).getTime(), t1 = parse(pts.at(-1).d).getTime() || t0 + 1;
+  const ws = pts.map(p => p.w).concat([S.profile.goal]);
+  const lo = Math.floor(Math.min(...ws) - 1), hi = Math.ceil(Math.max(...ws) + 1);
+  const x = t => pl + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - pl - pr);
+  const y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+  const step = Math.max(1, Math.ceil((hi - lo) / 5));
+  let grid = '';
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    grid += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e7e4"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#66736d">${v}</text>`;
+  }
+  const line = pts.map(p => `${x(parse(p.d).getTime()).toFixed(1)},${y(p.w).toFixed(1)}`).join(' ');
+  const dots = pts.map(p => `<circle cx="${x(parse(p.d).getTime())}" cy="${y(p.w)}" r="3.5" fill="#1f8a5b"><title>${dm(parse(p.d))}: ${num(p.w, 1)} kg</title></circle>`).join('');
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
+    ${grid}
+    <line x1="${pl}" x2="${W - pr}" y1="${y(S.profile.goal)}" y2="${y(S.profile.goal)}" stroke="#c4661f" stroke-dasharray="5 4"/>
+    <text x="${W - pr}" y="${y(S.profile.goal) - 5}" text-anchor="end" font-size="11" fill="#c4661f">Ziel ${num(S.profile.goal, 1)} kg</text>
+    <polyline points="${line}" fill="none" stroke="#1f8a5b" stroke-width="2.5" stroke-linejoin="round"/>
+    ${dots}
+    <text x="${pl}" y="${H - 8}" font-size="11" fill="#66736d">${dm(parse(pts[0].d))}</text>
+    <text x="${W - pr}" y="${H - 8}" text-anchor="end" font-size="11" fill="#66736d">${dm(parse(pts.at(-1).d))}</text>
+  </svg></div>`;
+}
+
+function vFortschritt() {
+  const c = calc();
+  const pts = [...S.weights].sort((a, b) => a.d.localeCompare(b.d));
+  const start = pts.length ? pts[0].w : S.profile.weight;
+  let trend = '–';
+  if (pts.length >= 2) {
+    const days = (parse(pts.at(-1).d) - parse(pts[0].d)) / 864e5;
+    if (days >= 7) trend = num((pts.at(-1).w - pts[0].w) / days * 7, 2) + ' kg';
+  }
+  let woDone = 0;
+  for (const k in S.workouts) woDone += S.workouts[k].filter(x => x.done && x.type !== 'ruhe').length;
+  return `<h1>📈 Fortschritt</h1>
+  <div class="card"><div class="stats">
+    ${stat(num(start, 1) + ' kg', 'Startgewicht')}
+    ${stat(num(c.w, 1) + ' kg', 'Aktuell')}
+    ${stat(num(start - c.w, 1) + ' kg', 'Abgenommen')}
+    ${stat(trend, 'Ø pro Woche')}
+    ${stat(num(c.bmi, 1), 'BMI · ' + bmiLabel(c.bmi))}
+    ${stat(woDone, 'Trainings erledigt')}
+  </div></div>
+  <div class="card"><h2>Gewichtsverlauf</h2>${chart()}</div>
+  <div class="grid">
+    <div class="card">
+      <h2>Gewicht eintragen</h2>
+      ${weightForm()}
+      <p class="small muted">Gewicht schwankt täglich um 1–2 kg (Wasser, Salz). Entscheidend ist der Trend über Wochen.</p>
+    </div>
+    <div class="card">
+      <h2>Einträge</h2>
+      ${pts.length ? `<table class="t"><tr><th>Datum</th><th>Gewicht</th><th></th></tr>
+      ${[...pts].reverse().slice(0, 15).map(p => `<tr><td>${parse(p.d).toLocaleDateString('de-DE')}</td><td>${num(p.w, 1)} kg</td><td class="n"><button class="btn icon danger" data-act="delW" data-k="${p.d}" title="Löschen">✕</button></td></tr>`).join('')}</table>` : '<p class="muted small">Noch keine Einträge.</p>'}
+    </div>
+  </div>`;
+}
+
+function vProfil() {
+  const p = S.profile || { sex: 'm', age: 40, height: 178, weight: 100, goal: 85, activity: 1.2, rate: 0.5, diet: 'alles', meals: 3, mealprep: false, trainDays: [0, 2, 4], level: 'ein', cardio: 'gehen', shopDays: [5] };
+  const sd = (p.shopDays || [5]).map(Number);
+  const sel = (name, options, val) => `<select name="${name}">${options.map(([v, l]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  let result = '';
+  if (S.profile) {
+    const c = calc();
+    result = `<div class="card"><h2>Deine Werte</h2><div class="stats">
+      ${stat(num(c.bmi, 1), 'BMI · ' + bmiLabel(c.bmi))}
+      ${stat(num(c.bmr) + ' kcal', 'Grundumsatz')}
+      ${stat(num(c.tdee) + ' kcal', 'Gesamtumsatz (Alltag)')}
+      ${stat(num(c.target) + ' kcal', 'Tagesziel')}
+      ${stat(c.protein + ' g', 'Eiweiß/Tag')}
+      ${stat(goalDate(c.weeksToGoal), 'Ziel voraussichtlich')}
+    </div>
+    <p class="small muted" style="margin-bottom:0">Defizit ca. ${num(c.realDeficit)} kcal/Tag. Training kommt als Bonus dazu und beschleunigt das Abnehmen – die Kalorien musst du nicht „zurückessen“.</p></div>`;
+  }
+  const chips = (name, sel) => `<div class="chips">${DAYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`;
+  return `<h1>⚙️ ${S.profile ? 'Profil & Einstellungen' : 'Willkommen bei FitPlan!'}</h1>
+  ${S.profile ? '' : '<div class="card info">Gib ein paar Daten ein – daraus berechnet die App dein Kalorienziel, einen Wochen-Ernährungsplan mit Einkaufsliste und einen Trainingsplan. Alle Daten bleiben nur auf diesem Gerät.</div>'}
+  ${result}
+  <form id="pform">
+    <div class="card"><h2>Körperdaten & Ziel</h2><div class="form-grid">
+      <label class="f">Geschlecht ${sel('sex', [['m', 'männlich'], ['w', 'weiblich']], p.sex)}</label>
+      <label class="f">Alter (Jahre)<input type="number" name="age" min="16" max="99" value="${p.age}" inputmode="numeric" required></label>
+      <label class="f">Größe (cm)<input type="number" name="height" min="120" max="230" value="${p.height}" inputmode="numeric" required></label>
+      <label class="f">Gewicht heute (kg)<input type="number" name="weight" step="0.1" min="35" max="350" value="${S.profile ? currentWeight() : p.weight}" inputmode="decimal" required></label>
+      <label class="f">Zielgewicht (kg)<input type="number" name="goal" step="0.1" min="35" max="300" value="${p.goal}" inputmode="decimal" required></label>
+      <label class="f">Alltagsaktivität ${sel('activity', ACTIVITY, p.activity)}</label>
+      <label class="f">Abnehm-Tempo ${sel('rate', RATES, p.rate)}</label>
+    </div></div>
+    <div class="card"><h2>Ernährung & Einkauf</h2><div class="form-grid">
+      <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
+      <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
+      <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['1', 'Ja – Mittagessen für 2 Tage vorkochen']], p.mealprep ? '1' : '0')}</label>
+    </div>
+    <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
+    ${chips('sd', sd)}
+    </div>
+    <div class="card"><h2>Training</h2>
+      <p class="small muted">An welchen Tagen kannst du trainieren?</p>
+      ${chips('td', p.trainDays.map(Number))}
+      <div class="form-grid" style="margin-top:12px">
+        <label class="f">Fitness-Level ${sel('level', [['ein', 'Einsteiger / lange nichts gemacht'], ['fort', 'Etwas Erfahrung / regelmäßig aktiv']], p.level)}</label>
+        <label class="f">Lieblings-Ausdauersport ${sel('cardio', [['gehen', '🚶 Zügiges Gehen'], ['rad', '🚴 Radfahren / Ergometer'], ['schwimmen', '🏊 Schwimmen']], p.cardio)}</label>
+      </div>
+    </div>
+    <div class="row"><button class="btn primary">${S.profile ? 'Speichern & Pläne aktualisieren' : 'Los geht’s – Pläne erstellen'}</button></div>
+  </form>
+  <div class="card note" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
+  <div class="card"><h2>Daten & Geräte</h2><div class="row">
+    ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
+    <label class="btn">⬆️ Backup laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+    ${S.profile ? '<button class="btn danger" data-act="reset">Alles löschen</button>' : ''}
+  </div><p class="small muted" style="margin-bottom:0">Daten werden nur auf diesem Gerät gespeichert. Mit „Backup speichern“ und „Backup laden“ kannst du deine Daten z. B. vom PC aufs Handy übertragen.</p></div>`;
+}
+
+const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, profil: vProfil };
+const TABS = [['heute', 'Heute', '🏠'], ['ernaehrung', 'Essen', '🥗'], ['einkauf', 'Einkauf', '🛒'], ['training', 'Training', '💪'], ['fortschritt', 'Verlauf', '📈'], ['profil', 'Profil', '⚙️']];
+
+function render() {
+  $('#nav').innerHTML = TABS.map(([id, n, i]) =>
+    `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" ${!S.profile && id !== 'profil' ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
+  $('#view').innerHTML = VIEWS[tab]();
+}
+function go(t) { tab = t; week = weekKey(new Date()); period = null; render(); window.scrollTo(0, 0); }
+
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 4500);
+}
+
+/* ---------- Rezept-Detail ---------- */
+let modalCtx = null; // { date, type, id }
+function openRecipe(ctx) {
+  modalCtx = ctx;
+  const r = R(ctx.date ? mealDay(parse(ctx.date))[ctx.type] : ctx.id);
+  const type = r.t, f = S.profile ? factorFor(r, type) : 1, n = nut(r, f);
+  const mt = MEALTYPES.find(m => m.id === type);
+  const date = ctx.date ? parse(ctx.date) : null;
+  const alts = ctx.date ? pool(type).filter(x => x.id !== r.id)
+    .sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n))
+    .map(x => `<button class="alt" data-act="choose" data-id="${x.id}">${thumb(x, 'thumb sm')}
+      <span class="altt"><span>${S.fav[x.id] ? '⭐ ' : ''}${x.n}</span>
+      <span class="muted small">${num(nut(x, factorFor(x, type)).k)} kcal · ${x.min} Min. · ${x.ing.length} Zutaten${x.veg ? ' · 🌱' : ''}</span></span></button>`).join('') : '';
+  const ph = hasPhoto(r.id) ? PHOTOS[r.id] : null;
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    ${ph ? `<div class="hero"><img src="images/${r.id}.jpg" alt="${r.n}"><button class="btn icon close" data-act="close" aria-label="Schließen">✕</button></div>
+      <p class="credit">Beispielfoto: ${ph.by} · ${ph.lic} · <a href="${ph.src}" target="_blank" rel="noopener">Quelle</a></p>` : ''}
+    <div class="row spread"><span class="tag">${mt.icon} ${mt.n}${date ? ' · ' + DAYS_LONG[wd(date)] + ' ' + dm(date) : ''}</span>${ph ? '' : '<button class="btn icon" data-act="close" aria-label="Schließen">✕</button>'}</div>
+    <h2 style="margin-top:10px">${r.n}</h2>
+    <p class="small muted">⏱️ ${r.min} Min. · ${r.ing.length} Zutaten${r.veg ? ' · 🌱 vegetarisch' : ''} · Portion ×${num(f, 1)} (auf dein Ziel angepasst)</p>
+    <div class="row">
+      <button class="btn ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}">⭐ ${S.fav[r.id] ? 'Favorit' : 'Als Favorit'}</button>
+      <button class="btn ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}">🚫 ${S.ban[r.id] ? 'Ausgeschlossen' : 'Nicht mehr vorschlagen'}</button>
+    </div>
+    ${ctx.date ? `<h3 style="margin-top:16px">🔁 Stattdessen essen</h3><div class="alts">${alts}</div>` : ''}
+    <div class="stats" style="margin-top:14px">${stat(num(n.k), 'kcal')}${stat(num(n.p) + ' g', 'Eiweiß')}${stat(num(n.c) + ' g', 'Kohlenhydrate')}${stat(num(n.f) + ' g', 'Fett')}</div>
+    <h3 style="margin-top:14px">Zutaten (1 Portion)</h3>
+    <table class="t">${r.ing.map(([k, g]) => { const i = ING[k], a = Math.round(g * f / 5) * 5 || Math.round(g * f);
+      return `<tr><td>${i.n}</td><td class="n">${a} ${i.u || 'g'}${i.pcn === 'Stk' ? ` <span class="muted">(≈ ${num(Math.round(g * f / i.pc * 2) / 2, 1).replace(',0', '')} Stk)</span>` : ''}</td></tr>`; }).join('')}</table>
+    <h3 style="margin-top:14px">Zubereitung</h3>
+    <ol>${r.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+  </div>`;
+  $('#modal').classList.remove('hidden');
+  document.body.classList.add('noscroll');
+}
+function closeModal() { $('#modal').classList.add('hidden'); document.body.classList.remove('noscroll'); modalCtx = null; }
+
+// Ausgeschlossenes Rezept ab heute aus allen geplanten Tagen entfernen
+function replaceBanned(id) {
+  const t = iso(today()); let n = 0;
+  for (const wk of Object.keys(S.meals)) {
+    S.meals[wk].days.forEach((day, i) => {
+      const d = addDays(parse(wk), i);
+      if (iso(d) < t) return;
+      for (const mt of MEALTYPES) if (day[mt.id] === id) { day[mt.id] = nextRecipe(mt.id, id, S.meals[wk].days); n++; }
+    });
+  }
+  return n;
+}
+
+/* ---------- Events ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-act]');
+  if (!t) { if (e.target.id === 'modal') closeModal(); return; }
+  if (t.dataset.tab) { go(t.dataset.tab); return; }
+  const a = t.dataset.act, di = Number(t.dataset.d), ty = t.dataset.t;
+  if (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type !== 'checkbox')) return; // via change-Event
+  switch (a) {
+    case 'wprev': week = iso(addDays(parse(week), -7)); break;
+    case 'wnext': week = iso(addDays(parse(week), 7)); break;
+    case 'wtoday': week = weekKey(new Date()); break;
+    case 'pnav': period = t.dataset.p; window.scrollTo(0, 0); break;
+    case 'tab': go(t.dataset.p); return;
+    case 'gotoShop': go('einkauf'); period = t.dataset.p; render(); return;
+    case 'gotoPlan': {
+      go('ernaehrung'); week = weekKey(parse(t.dataset.p)); render();
+      const el = document.getElementById('day-' + t.dataset.p); if (el) el.scrollIntoView({ block: 'start' });
+      return;
+    }
+    case 'regenMeals': {
+      if (!confirm('Alle Gerichte dieser Woche neu auswählen? (Ab heute – vergangene Tage bleiben.)')) return;
+      const old = S.meals[week], tIso = iso(today());
+      genMeals(week);
+      if (old) S.meals[week].days.forEach((d, i) => { if (iso(addDays(parse(week), i)) < tIso) S.meals[week].days[i] = old.days[i]; });
+      save();
+      notifyShortfall(runningPeriod());
+      break;
+    }
+    case 'regenWo': if (!confirm('Trainingswoche neu aus deinem Profil erstellen? Häkchen dieser Woche gehen verloren.')) return; genWorkouts(week); break;
+    case 'print': window.print(); return;
+    case 'swap': {
+      const date = parse(t.dataset.date), days = ensureMeals(weekKey(date)).days;
+      setMeal(date, ty, nextRecipe(ty, days[wd(date)][ty], days));
+      break;
+    }
+    case 'recipe': openRecipe({ date: t.dataset.date, type: ty }); return;
+    case 'recipeView': openRecipe({ id: t.dataset.id }); return;
+    case 'choose': {
+      const date = parse(modalCtx.date);
+      setMeal(date, modalCtx.type, t.dataset.id);
+      closeModal(); break;
+    }
+    case 'fav': {
+      const id = t.dataset.id;
+      if (S.fav[id]) delete S.fav[id]; else { S.fav[id] = true; delete S.ban[id]; }
+      save(); render(); if (modalCtx) openRecipe(modalCtx); return;
+    }
+    case 'ban': {
+      const id = t.dataset.id;
+      if (S.ban[id]) { delete S.ban[id]; save(); render(); if (modalCtx) openRecipe(modalCtx); return; }
+      S.ban[id] = true; delete S.fav[id];
+      const n = replaceBanned(id); save();
+      closeModal(); render();
+      toast(`🚫 „${R(id).n}“ wird nicht mehr vorgeschlagen${n ? ` – in ${n} geplanten Mahlzeiten ersetzt` : ''}.`);
+      notifyShortfall(runningPeriod());
+      return;
+    }
+    case 'eat': {
+      const day = mealDay(parse(t.dataset.date));
+      day.eaten = day.eaten || {}; day.eaten[ty] = t.checked; save(); break;
+    }
+    case 'wodone': S.workouts[t.dataset.wk][di].done = t.checked; save(); break;
+    case 'shop': {
+      const need = needs(period)[t.dataset.k] || 0;
+      S.bought[period] = S.bought[period] || {};
+      S.bought[period][t.dataset.k] = t.checked ? need : 0;
+      save(); break;
+    }
+    case 'sortMode': sortMode = !sortMode; break;
+    case 'catUp': case 'catDown': {
+      const o = catOrder(), i = o.indexOf(t.dataset.k), j = a === 'catUp' ? i - 1 : i + 1;
+      if (j < 0 || j >= o.length) return;
+      [o[i], o[j]] = [o[j], o[i]]; S.catOrder = o; save(); break;
+    }
+    case 'catDefault': S.catOrder = null; save(); break;
+    case 'shopReset': if (!confirm('Alle Häkchen dieses Einkaufs entfernen?')) return; S.bought[period] = {}; save(); break;
+    case 'share': {
+      const text = shareText();
+      try {
+        if (navigator.share) await navigator.share({ title: 'Einkaufsliste', text });
+        else { await navigator.clipboard.writeText(text); toast('📋 Einkaufsliste in die Zwischenablage kopiert.'); }
+      } catch (err) { if (err && err.name !== 'AbortError') toast('Teilen nicht möglich.'); }
+      return;
+    }
+    case 'delW': if (!confirm('Eintrag löschen?')) return; S.weights = S.weights.filter(x => x.d !== t.dataset.k); save(); break;
+    case 'close': closeModal(); return;
+    case 'export': {
+      const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob); link.download = `fitplan-backup-${iso(new Date())}.json`; link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000); return;
+    }
+    case 'reset':
+      if (!confirm('Wirklich ALLE Daten (Profil, Pläne, Gewichtsverlauf) löschen?')) return;
+      S = blank(); save(); tab = 'profil'; break;
+    default: return;
+  }
+  render();
+});
+
+document.addEventListener('change', e => {
+  const t = e.target, a = t.dataset.act, di = Number(t.dataset.d);
+  if (a === 'woType') {
+    const wo = S.workouts[week][di]; wo.type = t.value; wo.min = minutesFor(t.value, week); wo.done = false; save(); render();
+  } else if (a === 'woMin') {
+    S.workouts[week][di].min = Math.max(5, Math.min(180, Number(t.value) || 0)); save(); render();
+  } else if (t.id === 'importFile' && t.files[0]) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        const d = JSON.parse(fr.result);
+        if (!d || typeof d !== 'object' || !('profile' in d)) throw new Error();
+        delete d.shop;
+        S = Object.assign(blank(), d); save(); tab = S.profile ? 'heute' : 'profil'; render(); toast('✅ Backup geladen.');
+      } catch { alert('Die Datei ist kein gültiges FitPlan-Backup.'); }
+    };
+    fr.readAsText(t.files[0]);
+  }
+});
+
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  if (e.target.id === 'wform') {
+    const d = fd.get('d') || iso(new Date()), w = parseFloat(String(fd.get('w')).replace(',', '.'));
+    if (!(w > 30)) return;
+    S.weights = S.weights.filter(x => x.d !== d).concat({ d, w });
+    save(); render(); toast('⚖️ Gewicht gespeichert.');
+  } else if (e.target.id === 'pform') {
+    const old = S.profile;
+    const p = {
+      sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
+      activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
+      mealprep: fd.get('mealprep') === '1', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
+      level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
+    };
+    if (!p.shopDays.length) p.shopDays = [5];
+    if (p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
+    S.profile = p;
+    if (!S.weights.length || Math.abs(currentWeight() - p.weight) > 0.01) {
+      const d = iso(new Date());
+      S.weights = S.weights.filter(x => x.d !== d).concat({ d, w: p.weight });
+    }
+    const cur = weekKey(new Date());
+    const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
+    if (changed('diet') || changed('mealprep')) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
+    save();
+    tab = old ? 'profil' : 'heute';
+    render();
+    window.scrollTo(0, 0);
+    toast(old ? '✅ Gespeichert.' : '🎉 Deine Pläne sind fertig!');
+  }
+});
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+// Als App installierbar & offline nutzbar (nur über https oder localhost)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+render();
