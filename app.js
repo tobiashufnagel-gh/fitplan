@@ -42,7 +42,52 @@ function load() {
   return blank();
 }
 let S = load();
-const save = () => localStorage.setItem(STORE, JSON.stringify(S));
+const save = () => { localStorage.setItem(STORE, JSON.stringify(S)); if (window.FPSync) window.FPSync.onLocalSave(); };
+
+/* ---------- Haushalts-Sync (sync.js) ---------- */
+let pendingJoin = (location.hash.match(/haushalt=([a-z0-9]{12,})/) || [])[1] || null;
+window.FP = {
+  getState: () => S,
+  setState(next) {
+    const hadProfile = !!S.profile, before = JSON.stringify(S);
+    S = Object.assign(blank(), next);
+    if (JSON.stringify(S) === before) return;
+    localStorage.setItem(STORE, JSON.stringify(S));
+    if (!hadProfile && S.profile) tab = 'heute';
+    // Nicht mitten im Training, in einem Rezept oder beim Tippen neu zeichnen
+    const typing = document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+    if (!RUN && $('#modal').classList.contains('hidden') && !typing) render();
+  },
+  onSyncStatus() {
+    const st = window.FPSync && window.FPSync.status;
+    if (pendingJoin && (st === 'ready' || st === 'live' || st === 'unconfigured')) {
+      const code = pendingJoin; pendingJoin = null;
+      history.replaceState(null, '', location.pathname);
+      if (st === 'unconfigured') toast('Sync ist in dieser App-Version noch nicht eingerichtet.');
+      else if (window.FPSync.code === code) toast('✅ Dieses Gerät ist schon im Haushalt.');
+      else if (confirm('Diesem Haushalt beitreten?\n\nProfil, Pläne und Einkaufsliste werden dann mit den anderen Geräten geteilt. Die bisherigen Daten auf diesem Gerät werden durch die des Haushalts ersetzt.')) {
+        window.FPSync.join(code); toast('👥 Haushalt beigetreten – Daten werden geladen …');
+      }
+    }
+    if (tab === 'profil' && !RUN && $('#modal').classList.contains('hidden')) render();
+  },
+};
+function syncCard() {
+  const F = window.FPSync, st = F ? F.status : 'loading';
+  const label = { loading: '⏳ wird geladen …', unconfigured: '⚙️ noch nicht eingerichtet', ready: '⚪ nicht verbunden', connecting: '⏳ verbinde …', live: '🟢 verbunden', error: '🔴 Fehler', off: '…' }[st] || st;
+  let body = '';
+  if (st === 'unconfigured') body = '<p class="small muted">Für den gemeinsamen Haushalt muss einmalig ein (kostenloses) Firebase-Projekt verbunden werden.</p>';
+  else if (st === 'error') body = `<p class="small">Verbindung fehlgeschlagen: ${String(F.error).replace(/</g, '&lt;')}</p><button class="btn" data-act="syncRetry">Erneut versuchen</button>`;
+  else if (F && F.code && (st === 'live' || st === 'connecting')) body = `
+    <p class="small">Alle Geräte in diesem Haushalt teilen Profil, Ernährungs- und Trainingsplan, Einkaufsliste und Gewichtsverlauf – Änderungen erscheinen sofort überall.</p>
+    <div class="row"><button class="btn primary" data-act="syncInvite">📤 Weiteres Gerät einladen</button><button class="btn danger" data-act="syncLeave">Haushalt verlassen</button></div>
+    <p class="small muted" style="margin-bottom:0">Der Einladungslink enthält den geheimen Haushalts-Code – teile ihn nur mit Personen, die mitplanen sollen.</p>`;
+  else if (st === 'ready') body = `
+    <p class="small">Teile Plan und Einkaufsliste mit deinem Haushalt: Ihr seht dasselbe Profil, und jeder kann Einkäufe abhaken.</p>
+    <div class="row"><button class="btn primary" data-act="syncCreate">👥 Haushalt erstellen</button></div>
+    <p class="small muted" style="margin-bottom:0">Ein anderes Gerät tritt bei, indem es deinen Einladungslink öffnet.</p>`;
+  return `<div class="card"><h2>👥 Gemeinsam nutzen <span class="small muted">${label}</span></h2>${body}</div>`;
+}
 
 /* ---------- Datum ---------- */
 const z = n => String(n).padStart(2, '0');
@@ -147,8 +192,13 @@ function feastOf(d) {
 // Welche Mahlzeiten an diesem Tag geplant werden (Genusstag: keine bzw. ohne Abendessen)
 function slotsFor(d) {
   const f = feastOf(d);
-  return activeTypes().filter(mt => !f || (f.mode === 'abend' && mt.id !== 'abend'));
+  // Kuchentag: Der Kuchen kommt als Snack dazu (auch wenn sonst kein Snack geplant ist)
+  const wkPlan = S.meals[weekKey(d)], day = wkPlan && wkPlan.days[wd(d)];
+  const types = day && day.cake ? MEALTYPES : activeTypes();
+  return types.filter(mt => !f || (f.mode === 'abend' && mt.id !== 'abend'));
 }
+const CAKE_EVERY = { nie: 0, zwei: 2, woche: 1 };
+const isCakeWeek = wk => { const n = CAKE_EVERY[S.profile.cake || 'zwei']; return n > 0 && weekIndex(wk) % n === 0; };
 function nextOccurrence(f) {
   if (!f.yearly) return f.d;
   const t = iso(today()), y = today().getFullYear();
@@ -156,6 +206,7 @@ function nextOccurrence(f) {
   return cand >= t ? cand : `${y + 1}${f.d.slice(4)}`;
 }
 function factorFor(r, type, target = calc().target) {
+  if (r.cake) return 1; // Kuchen: immer 1 Stück
   const mt = MEALTYPES.find(m => m.id === type);
   const share = S.profile.meals == 4 ? mt.s4 : mt.s3;
   const raw = target * share / nut(r).k;
@@ -187,7 +238,7 @@ function weekBalance(wk) {
 /* ---------- Ernährungsplan ---------- */
 // Rezepte, die zur Ernährungsweise passen und nicht ausgeschlossen sind
 function pool(type) {
-  const all = RECIPES.filter(r => r.t === type && (S.profile.diet !== 'veg' || r.veg));
+  const all = RECIPES.filter(r => r.t === type && !r.cake && (S.profile.diet !== 'veg' || r.veg));
   const ok = all.filter(r => !S.ban[r.id]);
   return ok.length ? ok : all;
 }
@@ -206,29 +257,71 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
     let x = S.fav[r.id] ? 3 : 1;
     if (s.fisch) x *= st.fisch < 1 ? 4 : st.fisch < FISH_TARGET ? 2 : 0.1;
     if (s.huelsen && st.huelsen < LEG_TARGET) x *= 2.5;
+    if (isTM(r) && (st.tm || 0) < TM_MIN) x *= 4; // Thermomix-Rezepte bevorzugen, bis 4 erreicht sind
     return x;
   });
   let rnd = Math.random() * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < c.length; i++) { rnd -= w[i]; if (rnd <= 0) return c[i].id; }
   return c[c.length - 1].id;
 }
+const TM_MIN = 4;
+const isTM = r => !!(S.profile && S.profile.tm6 && TM_STEPS[r.id]);
+// Frühstück „meist gleich“: Mo–Fr das Lieblingsfrühstück, am Wochenende Abwechslung
+function fixedBreakfast() {
+  if (!S.profile || S.profile.breakfast !== 'gleich') return null;
+  const p = pool('fruehstueck');
+  return (p.find(r => r.id === S.profile.breakfastId) || p.find(r => r.id === 'f8') || p[0]).id;
+}
 function genMeals(wk) {
-  const days = [], st = { fleisch: 0, fisch: 0, huelsen: 0 }, target = calc().target;
+  const days = [], st = { fleisch: 0, fisch: 0, huelsen: 0, tm: 0 }, target = calc().target, fixed = fixedBreakfast();
+  const count = (id, type, mult) => {
+    const s = mealStats(R(id), factorFor(R(id), type, target));
+    st.fleisch += s.fleisch * mult; st.fisch += s.fisch * mult; st.huelsen += s.huelsen * mult;
+    if (isTM(R(id))) st.tm++;
+  };
   for (let i = 0; i < 7; i++) {
     const date = addDays(parse(wk), i), planned = slotsFor(date).map(m => m.id);
     const d = { eaten: {} };
     for (const mt of MEALTYPES) {
       const prepPair = S.profile.mealprep && mt.id === 'mittag';
       const isCopy = prepPair && i % 2 === 1, mult = prepPair && !isCopy && i < 6 ? 2 : 1;
-      const id = isCopy ? days[i - 1].mittag : pickBalanced(mt.id, days.slice(-3).map(x => x[mt.id]), st, target, mult);
+      let id;
+      if (isCopy) id = days[i - 1].mittag;
+      else if (fixed && mt.id === 'fruehstueck' && i < 5) id = fixed;
+      else id = pickBalanced(mt.id, days.slice(-3).map(x => x[mt.id]).concat(fixed && mt.id === 'fruehstueck' ? [fixed] : []), st, target, mult);
       d[mt.id] = id;
       // Meal-Prep: Die Portion für den Folgetag wird gleich mitgezählt
-      if (!isCopy && planned.includes(mt.id)) {
-        const s = mealStats(R(id), factorFor(R(id), mt.id, target));
-        st.fleisch += s.fleisch * mult; st.fisch += s.fisch * mult; st.huelsen += s.huelsen * mult;
-      }
+      if (!isCopy && planned.includes(mt.id)) count(id, mt.id, mult);
     }
     days.push(d);
+  }
+  // Thermomix: Falls noch keine 4 TM-Gerichte drin sind, Mittag-/Abendessen gezielt ersetzen
+  if (S.profile.tm6) {
+    const tmIds = type => pool(type).filter(isTM);
+    for (let i = 0; i < 7 && st.tm < TM_MIN; i++) {
+      if (S.profile.mealprep && i % 2 === 1) continue; // Kopien werden mit dem Vortag getauscht
+      for (const type of ['abend', 'mittag']) {
+        if (st.tm >= TM_MIN) break;
+        const date = addDays(parse(wk), i);
+        if (!slotsFor(date).some(m => m.id === type) || isTM(R(days[i][type]))) continue;
+        const cur = R(days[i][type]), curMeat = mealStats(cur, factorFor(cur, type, target)).fleisch;
+        const opts = tmIds(type).filter(r => st.fleisch - curMeat + mealStats(r, factorFor(r, type, target)).fleisch <= meatMax());
+        if (!opts.length) continue;
+        const pick = opts[Math.floor(Math.random() * opts.length)];
+        st.fleisch += mealStats(pick, factorFor(pick, type, target)).fleisch - curMeat;
+        days[i][type] = pick.id;
+        if (type === 'mittag' && S.profile.mealprep && i < 6) days[i + 1].mittag = pick.id;
+        st.tm += type === 'mittag' && S.profile.mealprep && i < 6 ? 2 : 1;
+      }
+    }
+  }
+  // Kuchentag am Sonntag (alle 1 oder 2 Wochen): abwechselnd einer der gesunden Kuchen
+  if (isCakeWeek(wk) && !feastOf(addDays(parse(wk), 6))) {
+    const cakes = RECIPES.filter(r => r.cake && !S.ban[r.id]);
+    if (cakes.length) {
+      const k = cakes[Math.floor(weekIndex(wk) / Math.max(1, CAKE_EVERY[S.profile.cake || 'zwei'])) % cakes.length];
+      days[6].snack = k.id; days[6].cake = true;
+    }
   }
   S.meals[wk] = { days };
   save();
@@ -279,15 +372,17 @@ const runningPeriod = () => iso(periodStart(today()));
 
 // Benötigte Mengen (gerundet) für einen Einkaufszeitraum
 function needs(startIso) {
-  const s = parse(startIso), e = periodEnd(s), t = calc().target, sum = {};
+  const s = parse(startIso), e = periodEnd(s), t = calc().target, sum = {}, cakeSum = {};
   for (let d = s; d <= e; d = addDays(d, 1)) {
     const day = mealDay(d);
     for (const mt of slotsFor(d)) {
       const r = R(day[mt.id]), f = factorFor(r, mt.id, t);
+      if (r.cake) { for (const [k, g] of r.ing) cakeSum[k] = (cakeSum[k] || 0) + g * r.batch; continue; }
       for (const [k, g] of r.ing) sum[k] = (sum[k] || 0) + g * f;
     }
   }
-  for (const k in sum) sum[k] = Math.ceil(sum[k] / 10) * 10;
+  const pers = persons(); // Einkauf für alle Personen im Haushalt; ein Kuchen reicht für alle
+  for (const k of new Set([...Object.keys(sum), ...Object.keys(cakeSum)])) sum[k] = Math.ceil(((sum[k] || 0) * pers + (cakeSum[k] || 0)) / 10) * 10;
   return sum;
 }
 // Status je Artikel: offen, gekauft, nachkaufen
@@ -372,6 +467,22 @@ function goalRange() {
   return a === b ? a : `${a} – ${b}`;
 }
 
+const persons = () => Math.max(1, Number(S.profile && S.profile.persons) || 1);
+// Meal-Prep: an geraden Tagen (Mo, Mi, Fr, So) doppelt kochen, am Folgetag Reste essen
+function prepInfo(date, type) {
+  if (!S.profile.mealprep || type !== 'mittag') return null;
+  const i = wd(date);
+  if (i % 2 === 1) return 'leftover';
+  return i < 6 ? 'cook2' : null;
+}
+function tags(r, date, type) {
+  const t = [];
+  if (isTM(r)) t.push('<span class="tag tm">TM</span>');
+  const p = date ? prepInfo(date, type) : null;
+  if (p === 'cook2') t.push('<span class="tag prep">🥡 doppelt kochen – für morgen mit</span>');
+  if (p === 'leftover') t.push('<span class="tag prep">🥡 vom Vortag – nur aufwärmen</span>');
+  return t.length ? `<div class="tags">${t.join('')}</div>` : '';
+}
 function mealRow(date, mt, target, withCheck) {
   const day = mealDay(date), r = R(day[mt.id]), f = factorFor(r, mt.id, target), n = nut(r, f);
   const eaten = day.eaten && day.eaten[mt.id], ds = iso(date);
@@ -381,6 +492,7 @@ function mealRow(date, mt, target, withCheck) {
     <div class="body" data-act="recipe" data-date="${ds}" data-t="${mt.id}">
       <div class="name">${S.fav[r.id] ? '⭐ ' : ''}${r.n}</div>
       <div class="meta">${mt.n} · ${num(n.k)} kcal · ${num(n.p)} g Eiweiß${f !== 1 ? ` · Portion ×${num(f, 1)}` : ''} ${groupIcons(r)}${r.veg ? '🌱' : ''}</div>
+      ${tags(r, date, mt.id)}
     </div>
     <button class="btn icon no-print" title="Nächstes Gericht" aria-label="Gericht wechseln" data-act="swap" data-date="${ds}" data-t="${mt.id}">🔄</button>
   </div>`;
@@ -552,9 +664,15 @@ function vErnaehrung() {
       <button class="btn" data-act="tab" data-p="einkauf">🛒 Einkaufsliste</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
     </div>
-    ${S.profile.mealprep ? '<p class="info" style="margin-bottom:0">🥡 Meal-Prep aktiv: Das Mittagessen wird jeweils für 2 Tage gekocht. Ein Wechsel gilt für beide Tage.</p>' : ''}
+    ${S.profile.mealprep ? '<p class="info">🥡 <b>Meal-Prep aktiv:</b> Mo, Mi, Fr und So kochst du das Mittagessen doppelt – am Folgetag gibt es die zweite Portion. Ein Wechsel gilt für beide Tage.</p>' : '<p class="small muted">🥡 Tipp: Unter ⚙️ Profil kannst du Meal-Prep einschalten (Mittagessen für 2 Tage kochen).</p>'}
+    ${persons() > 1 ? `<p class="small muted">👥 Kochen & Einkauf für ${persons()} Personen – alle Nährwerte gelten pro Person.</p>` : ''}
+    <p class="small muted" style="margin-bottom:0">🎉 Genusstage (Feiertage, Geburtstage) trägst du unter ⚙️ Profil ein.</p>
   </div>
-  ${vFeasts()}
+  ${S.profile.tm6 ? `<div class="card no-print"><details><summary><b>🍲 Cookidoo-Inspiration</b> – leichte & eiweißreiche Kollektionen</summary>
+    <p class="small muted">Gerichte mit <span class="tag tm">TM</span> sind mit einem Cookidoo-Rezept verknüpft. Weitere Ideen findest du hier:</p>
+    <div class="chips">${COOKIDOO_COLLECTIONS.map(([n, id]) => `<a class="btn" href="https://cookidoo.de/collection/de-DE/p/${id}" target="_blank" rel="noopener">${n}</a>`).join('')}</div>
+  </details>` : '<div>'}
+  </div>
   ${days}
   <div class="card no-print">
     <details><summary><b>📖 Meine Rezepte</b> – Favoriten ⭐ & Ausschlüsse 🚫 verwalten</summary>${recipeManager()}</details>
@@ -612,7 +730,7 @@ function vEinkauf() {
       <button class="btn" data-act="shopReset">Häkchen zurücksetzen</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
     </div>
-    <p class="small muted" style="margin-bottom:0">Mengen für ${Math.round((e - s) / 864e5) + 1} Tage bis zum nächsten Einkauf, passend zu deinen Portionen. Tauschst du ein Gericht, nachdem du schon eingekauft hast, erscheint hier nur noch, was <b>zusätzlich</b> fehlt. Basics wie Salz, Pfeffer, Gewürze, Zitrone, Knoblauch, Essig und Sojasauce sind nicht aufgeführt.</p>
+    <p class="small muted" style="margin-bottom:0">Mengen für ${Math.round((e - s) / 864e5) + 1} Tage bis zum nächsten Einkauf${persons() > 1 ? ` für <b>${persons()} Personen</b>` : ''}, passend zu deinen Portionen. Tauschst du ein Gericht, nachdem du schon eingekauft hast, erscheint hier nur noch, was <b>zusätzlich</b> fehlt. Basics wie Salz, Pfeffer, Gewürze, Zitrone, Knoblauch, Essig und Sojasauce sind nicht aufgeführt.</p>
   </div>
   ${sortMode ? sortPanel() : ''}
   <div class="shoplist">${groups}</div>
@@ -707,14 +825,54 @@ function beep(freq = 880, dur = 0.12) {
     o.start(); o.stop(audioCtx.currentTime + dur);
   } catch (e) { /* kein Ton möglich */ }
 }
-function say(text) {
-  if (!RUN || !RUN.sound || !('speechSynthesis' in window)) return;
+/* Stimme: bevorzugt eine natürlich klingende deutsche Frauenstimme */
+const FEMALE = ['anna', 'petra', 'helena', 'katja', 'marlene', 'vicki', 'hedda', 'amala', 'seraphina', 'katharina', 'louisa', 'elke', 'tanja', 'sabine', 'ingrid', 'gisela', 'klara', 'leni', 'maja', 'google deutsch'];
+const MALE = ['markus', 'stefan', 'yannick', 'conrad', 'killian', 'hans', 'jonas', 'florian', 'bernd', 'martin', 'viktor', 'ralf', 'eckehard', 'kasper', 'christoph'];
+const QUALITY = ['natural', 'neural', 'premium', 'enhanced', 'erweitert', 'online'];
+const germanVoices = () => ('speechSynthesis' in window ? speechSynthesis.getVoices() : []).filter(v => v.lang && v.lang.toLowerCase().startsWith('de'));
+function voiceScore(v) {
+  const n = v.name.toLowerCase();
+  let s = 0;
+  if (FEMALE.some(f => n.includes(f)) || n.includes('female') || n.includes('weiblich')) s += 10;
+  if (MALE.some(m => n.includes(m)) || n.includes('male') && !n.includes('female')) s -= 20;
+  if (QUALITY.some(q => n.includes(q))) s += 5;
+  if (v.lang === 'de-DE') s += 1;
+  return s;
+}
+function chosenVoice() {
+  const all = germanVoices(), saved = localStorage.getItem('fitplan_voice');
+  return all.find(v => v.name === saved) || [...all].sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
+}
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'de-DE'; u.rate = 1.02;
-  const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('de'));
+  u.lang = 'de-DE'; u.rate = 1.0; u.pitch = 1.08;
+  const v = chosenVoice();
   if (v) u.voice = v;
   speechSynthesis.speak(u);
+}
+function say(text) { if (RUN && RUN.sound) speak(text); }
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (tab === 'profil' && !RUN) render(); };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const CHEER = {
+  start: ['Los geht’s!', 'Auf geht’s, du schaffst das!', 'Und los!', 'Komm, wir legen los!'],
+  half: ['Halbzeit – super machst du das!', 'Halbzeit! Schön gleichmäßig weiter.', 'Die Hälfte ist geschafft, weiter so!'],
+  last10: ['Noch zehn Sekunden – durchhalten!', 'Zehn Sekunden noch, gib alles!', 'Gleich geschafft, noch zehn Sekunden!'],
+  rest: ['Stark gemacht! Kurz durchatmen.', 'Sehr gut! Kurze Pause.', 'Klasse! Schüttel dich kurz aus.'],
+  round: ['Runde geschafft – richtig stark!', 'Wow, Runde geschafft! Trink einen Schluck Wasser.'],
+  done: ['Geschafft! Ich bin richtig stolz auf dich.', 'Fertig! Das war ein super Training.', 'Geschafft! Jeder Schritt bringt dich deinem Ziel näher.'],
+};
+function voiceCard() {
+  const vs = germanVoices(), cur = chosenVoice(), saved = localStorage.getItem('fitplan_voice');
+  return `<div class="card"><h2>🗣️ Stimme fürs Training</h2>
+    ${vs.length ? `<div class="row">
+      <select id="voiceSel"><option value="">Automatisch (beste Frauenstimme)${!saved && cur ? ': ' + cur.name : ''}</option>
+        ${[...vs].sort((a, b) => voiceScore(b) - voiceScore(a)).map(v => `<option value="${v.name}" ${saved === v.name ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
+      <button class="btn" data-act="voiceTest">▶ Probe hören</button></div>` : '<p class="small muted">Auf diesem Gerät sind gerade keine deutschen Stimmen verfügbar.</p>'}
+    <p class="small muted" style="margin-bottom:0">Die Stimmen kommen vom Handy selbst. Natürlicher klingen sie oft nach einem Download:<br>
+    <b>iPhone:</b> Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → z. B. „Anna (Erweitert)“ oder „Helena (Premium)“ laden.<br>
+    <b>Android:</b> Einstellungen → Text-in-Sprache → Google-Sprachdienst → Deutsch → Stimme mit hoher Qualität laden.</p></div>`;
 }
 const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { /* egal */ } };
 async function keepAwake() {
@@ -736,9 +894,10 @@ function enterStep(i) {
   RUN.i = i; RUN.left = RUN.steps[i].sec; RUN.last = Date.now(); RUN.spoken = {};
   const st = RUN.steps[i], nx = RUN.steps[i + 1];
   let text;
-  if (st.kind === 'rest') text = `${st.n}. ${nx ? 'Als Nächstes: ' + nx.n : ''}`;
-  else if (st.long) text = `${st.n}. ${Math.round(st.sec / 60)} Minuten. Los geht's!`;
-  else text = `${st.n}. ${st.sec >= 120 ? Math.round(st.sec / 60) + ' Minuten' : st.sec + ' Sekunden'}.`;
+  const dur = st.sec >= 120 ? Math.round(st.sec / 60) + ' Minuten' : st.sec + ' Sekunden';
+  if (st.kind === 'rest') text = `${st.n === 'Rundenpause' ? pick(CHEER.round) : pick(CHEER.rest)} ${nx ? 'Als Nächstes: ' + nx.n + '.' : ''}`;
+  else if (i === 0) text = `Hallo! Schön, dass du da bist. Wir starten mit: ${st.n}. ${dur}. ${pick(CHEER.start)}`;
+  else text = `${st.n}. ${dur}. ${st.kind === 'work' ? pick(CHEER.start) : ''}`;
   say(text);
   vibrate(st.kind === 'rest' ? [80] : [120, 60, 120]);
   renderRunner();
@@ -754,8 +913,10 @@ function tick() {
   if (st.sec >= 600) {
     const marks = { [Math.round(st.sec / 2)]: 'Halbzeit! Weiter so.', 300: 'Noch fünf Minuten.', 60: 'Noch eine Minute.' };
     for (const m in marks) if (prev > m && RUN.left <= m && !RUN.spoken[m]) { RUN.spoken[m] = 1; say(marks[m]); }
-  } else if (st.kind === 'work' && st.sec >= 30 && prev > st.sec / 2 && RUN.left <= st.sec / 2 && !RUN.spoken.half) {
-    RUN.spoken.half = 1; beep(440, 0.08);
+  } else if (st.kind === 'work' && st.sec >= 30) {
+    if (prev > st.sec / 2 && RUN.left <= st.sec / 2 && !RUN.spoken.half && st.sec >= 120) { RUN.spoken.half = 1; say(pick(CHEER.half)); }
+    else if (prev > st.sec / 2 && RUN.left <= st.sec / 2 && !RUN.spoken.half) { RUN.spoken.half = 1; beep(440, 0.08); }
+    if (prev > 10.5 && RUN.left <= 10.5 && !RUN.spoken.l10) { RUN.spoken.l10 = 1; say(pick(CHEER.last10)); }
   }
   if (RUN.left <= 0) {
     beep(990, 0.25);
@@ -767,7 +928,7 @@ function tick() {
 function finishRun() {
   RUN.finished = true; clearInterval(RUN.timer);
   const wo = S.workouts[RUN.wk][RUN.di]; wo.done = true; save();
-  say('Geschafft! Super gemacht.'); vibrate([200, 100, 200, 100, 300]);
+  say(pick(CHEER.done)); vibrate([200, 100, 200, 100, 300]);
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   renderRunner();
 }
@@ -964,6 +1125,11 @@ function vProfil() {
       <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
       <label class="f">Fleisch pro Woche ${sel('meat', [['dge', 'max. 300 g (DGE-Empfehlung)'], ['mittel', 'max. 600 g'], ['frei', 'keine Begrenzung']], p.meat || 'dge')}</label>
       <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['1', 'Ja – Mittagessen für 2 Tage vorkochen']], p.mealprep ? '1' : '0')}</label>
+      <label class="f">Personen im Haushalt ${sel('persons', [1, 2, 3, 4, 5, 6].map(n => [n, n === 1 ? '1 Person' : `${n} Personen`]), p.persons || 1)}</label>
+      <label class="f">Frühstück ${sel('breakfast', [['abwechslung', 'Abwechslungsreich'], ['gleich', 'Meist gleich (Mo–Fr)']], p.breakfast || 'abwechslung')}</label>
+      <label class="f">Lieblingsfrühstück ${sel('breakfastId', RECIPES.filter(r => r.t === 'fruehstueck').map(r => [r.id, r.n]), p.breakfastId || 'f8')}</label>
+      <label class="f">Gesunder Kuchen (Sonntag) ${sel('cake', [['zwei', 'Alle 2 Wochen'], ['woche', 'Jede Woche'], ['nie', 'Nie']], p.cake || 'zwei')}</label>
+      <label class="f">Thermomix TM6 ${sel('tm6', [['0', 'Nein'], ['1', 'Ja – mind. 4 TM-Rezepte pro Woche']], p.tm6 ? '1' : '0')}</label>
     </div>
     <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
     ${chips('sd', sd)}
@@ -979,6 +1145,9 @@ function vProfil() {
     <div class="row"><button class="btn primary">${S.profile ? 'Speichern & Pläne aktualisieren' : 'Los geht’s – Pläne erstellen'}</button></div>
   </form>
   <div class="card note" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
+  ${syncCard()}
+  ${S.profile ? vFeasts() : ''}
+  ${S.profile ? voiceCard() : ''}
   <div class="card"><h2>Daten & Geräte</h2><div class="row">
     ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
     <label class="btn">⬆️ Backup laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
@@ -1014,26 +1183,39 @@ function openRecipe(ctx) {
   const alts = ctx.date ? pool(type).filter(x => x.id !== r.id)
     .sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n))
     .map(x => `<button class="alt" data-act="choose" data-id="${x.id}">${thumb(x, 'thumb sm')}
-      <span class="altt"><span>${S.fav[x.id] ? '⭐ ' : ''}${x.n}</span>
+      <span class="altt"><span>${S.fav[x.id] ? '⭐ ' : ''}${isTM(x) ? '<span class="tag tm">TM</span> ' : ''}${x.n}</span>
       <span class="muted small">${num(nut(x, factorFor(x, type)).k)} kcal · ${x.min} Min. · ${x.ing.length} Zutaten ${groupIcons(x)}${x.veg ? '🌱' : ''}</span></span></button>`).join('') : '';
-  const ph = hasPhoto(r.id) ? PHOTOS[r.id] : null;
+  const ph = hasPhoto(r.id) ? PHOTOS[r.id] : null, tm = isTM(r);
+  // Zutatenmengen: × Personen, bei Meal-Prep doppelt (heute + morgen)
+  const pers = S.profile ? persons() : 1, prep = date && prepInfo(date, type) === 'cook2' ? 2 : 1;
+  const mult = r.cake ? r.batch : pers * prep;
+  const portionsLabel = r.cake ? `(ganzer Kuchen = ${r.batch} Stück)` : mult === 1 ? '(1 Portion)' : `(${mult} Portionen: ${pers > 1 ? pers + ' Personen' : '1 Person'}${prep > 1 ? ' × 2 Tage' : ''})`;
+  const ck = COOKIDOO[r.id];
+  const ckLink = ck ? `<a class="btn primary cookidoo" href="${ck.r ? `https://cookidoo.de/recipes/recipe/de-DE/${ck.r}` : `https://cookidoo.de/search/de-DE?query=${encodeURIComponent(ck.q)}`}" target="_blank" rel="noopener">🍲 ${ck.r ? 'In Cookidoo öffnen' : 'In Cookidoo suchen'}${ck.mine ? ' – aus deinen Rezepten' : ''}</a>
+    <p class="small muted">${ck.r ? `„${ck.n}“ – ` : ''}mit Guided Cooking am TM6. Über das Kalender-Symbol in Cookidoo kannst du es in deinen Cookidoo-Wochenplan legen. Für deine Portionsgröße gelten die Mengen oben.</p>` : '';
   $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
     ${ph ? `<div class="hero"><img src="images/${r.id}.jpg" alt="${r.n}"><button class="btn icon close" data-act="close" aria-label="Schließen">✕</button></div>
       <p class="credit">Beispielfoto: ${ph.by} · ${ph.lic} · <a href="${ph.src}" target="_blank" rel="noopener">Quelle</a></p>` : ''}
     <div class="row spread"><span class="tag">${mt.icon} ${mt.n}${date ? ' · ' + DAYS_LONG[wd(date)] + ' ' + dm(date) : ''}</span>${ph ? '' : '<button class="btn icon" data-act="close" aria-label="Schließen">✕</button>'}</div>
     <h2 style="margin-top:10px">${r.n}</h2>
+    ${tags(r, date, type)}
     <p class="small muted">⏱️ ${r.min} Min. · ${r.ing.length} Zutaten${r.veg ? ' · 🌱 vegetarisch' : ''} · Portion ×${num(f, 1)} (auf dein Ziel angepasst)</p>
-    <div class="row">
+    <h3 style="margin-top:12px">Nährwerte ${r.cake ? 'pro Stück' : 'pro Person'}</h3>
+    <div class="stats">${stat(num(n.k), 'kcal')}${stat(num(n.p) + ' g', 'Eiweiß')}${stat(num(n.c) + ' g', 'Kohlenhydrate')}${stat(num(n.f) + ' g', 'Fett')}</div>
+    <h3 style="margin-top:14px">Zutaten ${portionsLabel}</h3>
+    <table class="t">${r.ing.map(([k, g]) => { const i = ING[k], tot = g * f * mult, a = Math.round(tot / 5) * 5 || Math.round(tot);
+      return `<tr><td>${i.n}</td><td class="n">${a} ${i.u || 'g'}${i.pcn === 'Stk' ? ` <span class="muted">(≈ ${num(Math.round(tot / i.pc * 2) / 2, 1).replace(',0', '')} Stk)</span>` : ''}</td></tr>`; }).join('')}</table>
+    ${tm ? `<h3 style="margin-top:14px"><span class="tag tm">TM</span> Zubereitung mit dem Thermomix TM6</h3>
+      ${ckLink}
+      <p class="small"><b>Oder direkt nach dieser Kurzanleitung:</b></p>
+      <ol>${TM_STEPS[r.id].map(s => `<li>${s}</li>`).join('')}</ol>
+      <details><summary>Klassische Zubereitung (Herd/Ofen)</summary><ol>${r.steps.map(s => `<li>${s}</li>`).join('')}</ol></details>`
+    : `<h3 style="margin-top:14px">Zubereitung</h3><ol>${r.steps.map(s => `<li>${s}</li>`).join('')}</ol>`}
+    <div class="row" style="margin-top:12px">
       <button class="btn ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}">⭐ ${S.fav[r.id] ? 'Favorit' : 'Als Favorit'}</button>
       <button class="btn ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}">🚫 ${S.ban[r.id] ? 'Ausgeschlossen' : 'Nicht mehr vorschlagen'}</button>
     </div>
-    ${ctx.date ? `<h3 style="margin-top:16px">🔁 Stattdessen essen</h3><div class="alts">${alts}</div>` : ''}
-    <div class="stats" style="margin-top:14px">${stat(num(n.k), 'kcal')}${stat(num(n.p) + ' g', 'Eiweiß')}${stat(num(n.c) + ' g', 'Kohlenhydrate')}${stat(num(n.f) + ' g', 'Fett')}</div>
-    <h3 style="margin-top:14px">Zutaten (1 Portion)</h3>
-    <table class="t">${r.ing.map(([k, g]) => { const i = ING[k], a = Math.round(g * f / 5) * 5 || Math.round(g * f);
-      return `<tr><td>${i.n}</td><td class="n">${a} ${i.u || 'g'}${i.pcn === 'Stk' ? ` <span class="muted">(≈ ${num(Math.round(g * f / i.pc * 2) / 2, 1).replace(',0', '')} Stk)</span>` : ''}</td></tr>`; }).join('')}</table>
-    <h3 style="margin-top:14px">Zubereitung</h3>
-    <ol>${r.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    ${ctx.date ? `<h3 style="margin-top:18px">🔁 Stattdessen essen</h3><div class="alts">${alts}</div>` : ''}
   </div>`;
   $('#modal').classList.remove('hidden');
   document.body.classList.add('noscroll');
@@ -1122,6 +1304,20 @@ document.addEventListener('click', async e => {
       save(); break;
     }
     case 'runStart': startRun(t.dataset.wk, di); return;
+    case 'syncCreate': await window.FPSync.create(); toast('👥 Haushalt erstellt – jetzt weitere Geräte einladen.'); return;
+    case 'syncRetry': location.reload(); return;
+    case 'syncLeave':
+      if (!confirm('Haushalt auf diesem Gerät verlassen? Die Daten bleiben auf diesem Gerät, werden aber nicht mehr abgeglichen.')) return;
+      window.FPSync.leave(); render(); return;
+    case 'syncInvite': {
+      const link = window.FPSync.link(), text = `Mach mit bei unserem FitPlan-Haushalt (Ernährungsplan & Einkaufsliste): ${link}`;
+      try {
+        if (navigator.share) await navigator.share({ title: 'FitPlan-Haushalt', text });
+        else { await navigator.clipboard.writeText(link); toast('📋 Einladungslink kopiert.'); }
+      } catch (err) { if (err && err.name !== 'AbortError') prompt('Einladungslink kopieren:', link); }
+      return;
+    }
+    case 'voiceTest': speak('Hallo! Ich begleite dich durchs Training. Du schaffst das – los geht’s!'); return;
     case 'runPause': RUN.paused = !RUN.paused; RUN.last = Date.now(); if (RUN.paused) { say('Pause'); } renderRunner(); return;
     case 'runNext': if (RUN.i + 1 < RUN.steps.length) enterStep(RUN.i + 1); else finishRun(); return;
     case 'runPrev': if (RUN.i > 0) enterStep(RUN.i - 1); return;
@@ -1168,6 +1364,11 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act, di = Number(t.dataset.d);
+  if (t.id === 'voiceSel') {
+    if (t.value) localStorage.setItem('fitplan_voice', t.value); else localStorage.removeItem('fitplan_voice');
+    speak('So klinge ich. Bereit fürs Training?');
+    return;
+  }
   if (a === 'woType') {
     const wo = S.workouts[week][di]; wo.type = t.value; wo.min = minutesFor(t.value, week); wo.done = false; save(); render();
   } else if (a === 'woMin') {
@@ -1207,7 +1408,8 @@ document.addEventListener('submit', e => {
     const p = {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
-      mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
+      mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
+      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
     };
     if (!p.shopDays.length) p.shopDays = [5];
@@ -1219,7 +1421,7 @@ document.addEventListener('submit', e => {
     }
     const cur = weekKey(new Date());
     const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
-    if (changed('diet') || changed('mealprep') || changed('meat')) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'cake'].some(changed)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
     tab = old ? 'profil' : 'heute';

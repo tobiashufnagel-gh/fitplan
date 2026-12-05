@@ -235,20 +235,26 @@ table.t td.n { text-align: right; }
 .anim { display: block; }
 .anim.big { width: 100%; max-width: 300px; height: auto; margin: 0 auto; }
 .anim.small { width: 64px; height: 51px; flex: none; }
-.anim line, .anim circle { stroke: var(--accent); stroke-width: 7; stroke-linecap: round; fill: none; }
-.anim circle { fill: var(--accent); }
-.anim line.far { stroke: #8cc9ad; }
+.anim line { stroke-linecap: round; fill: none; }
+.anim .torso { stroke: var(--accent); stroke-width: 15; }
+.anim .leg { stroke: #2d3e50; stroke-width: 10; }
+.anim .arm { stroke: #e8b48a; stroke-width: 7.5; }
+.anim .far { opacity: .45; }
+.anim .head { fill: #e8b48a; stroke: #6b4a2e; stroke-width: 3; }
 .anim .ground { stroke: #cfd8d3; stroke-width: 3; }
 .anim .prop { stroke: #9aa7a1; stroke-width: 5; fill: none; stroke-linecap: round; }
-.anim .wall { stroke-width: 8; }
-.anim .wt { fill: #2f6fb0; stroke: none; }
-.anim .pA { animation: poseA 2.6s ease-in-out infinite; }
-.anim .pB { animation: poseB 2.6s ease-in-out infinite; }
-.anim .hold { animation: holdPulse 2s ease-in-out infinite; }
-@keyframes poseA { 0%, 35% { opacity: 1; } 50%, 85% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes poseB { 0%, 35% { opacity: 0; } 50%, 85% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes holdPulse { 0%, 100% { opacity: 1; } 50% { opacity: .75; } }
-.runner.paused .anim .pose { animation-play-state: paused; }
+.anim .wallr { fill: #d9dfdc; }
+.anim .mat { fill: #8fd3b4; }
+.anim .wt { fill: #2f6fb0; }
+.anim.small .torso { stroke-width: 18; }
+.anim.small .leg { stroke-width: 12; }
+.anim.small .arm { stroke-width: 10; }
+
+/* Tags */
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.tag.tm { background: #00a54f; color: #fff; font-weight: 700; letter-spacing: .03em; }
+.tag.prep { background: #e8f0fb; color: #2a5a9a; }
+.cookidoo { display: inline-block; text-decoration: none; margin: 4px 0; }
 .ex td:first-child { width: 70px; }
 
 /* Geführtes Training */

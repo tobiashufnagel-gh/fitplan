@@ -36,5 +36,10 @@ const PHOTOS = {
   m12: { by: "Delicious Adventures", lic: "CC BY 3.0", src: "https://commons.wikimedia.org/w/index.php?curid=144821144" },
   a10: { by: "adactio", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/74105777@N00/12149680454" },
   a11: { by: "@joefoodie", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/98178986@N00/3446677562" },
+  f8: { by: "JESHOOTS.com", lic: "CC0", src: "https://stocksnap.io/photo/muesli-cereal-BC5DD62102" },
+  m13: { by: "plasticrevolver", lic: "CC BY-SA 2.0", src: "https://www.flickr.com/photos/31474531@N00/5413268570" },
+  k1: { by: "W.carter", lic: "CC0", src: "https://commons.wikimedia.org/w/index.php?curid=88494704" },
+  k2: { by: "Average Jane", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/64401168@N00/517030049" },
+  k3: { by: "bloggyboulga", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/88183497@N00/1436367577" },
 };
 
