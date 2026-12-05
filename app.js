@@ -1,5 +1,5 @@
 'use strict';
-/* Leo – werde geschmeidig wie ein Leopard. Ernährungs- & Trainingsplaner. Alle Daten bleiben lokal im Browser (localStorage). */
+/* Leo – werde ein geschmeidiger Leopard. Ernährungs- & Trainingsplaner. Alle Daten bleiben lokal im Browser (localStorage). */
 
 const STORE = 'fitplan_v1';
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -1381,7 +1381,7 @@ function chart() {
   const dots = pts.map((p, i) => `<circle cx="${x(parse(p.d).getTime())}" cy="${y(p.w)}" r="${i === pts.length - 1 ? 6 : 3.2}" class="${i === pts.length - 1 ? 'dot last' : 'dot'}"><title>${dm(parse(p.d))}: ${num(p.w, 1)} kg</title></circle>`).join('');
   const lx = x(tl), ly = y(cur);
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
-    <defs><linearGradient id="wgrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f8a5b" stop-opacity=".32"/><stop offset="1" stop-color="#1f8a5b" stop-opacity="0"/></linearGradient></defs>
+    <defs><linearGradient id="wgrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8ee0c" stop-opacity=".30"/><stop offset="1" stop-color="#a8ee0c" stop-opacity="0"/></linearGradient></defs>
     ${grid}${ticks}
     <line x1="${pl}" x2="${W - pr}" y1="${y(goal)}" y2="${y(goal)}" class="goal"/>
     <text x="${pl + 6}" y="${y(goal) - 6}" class="goalt">🎯 Ziel ${num(goal, 1)} kg</text>
@@ -1513,7 +1513,7 @@ const PSECS = [
   ['data', '💾', 'Daten & Backup', () => 'Backup speichern / laden'],
 ];
 function profileHead(mode) {
-  if (mode === 'all') return '<h1>🐆 Willkommen bei Leo!</h1><p class="tagline">werde geschmeidig wie ein Leopard</p>';
+  if (mode === 'all') return '<img class="welcomelogo" src="images/logo-leo.jpg" alt="Leo"><p class="tagline">werde ein geschmeidiger Leopard</p><h1 style="text-align:center">Willkommen bei Leo!</h1>';
   if (mode === 'menu') return `<h1>⚙️ Einstellungen</h1>`;
   const s = PSECS.find(x => x[0] === mode) || PSECS[0];
   return `<button class="btn back" data-act="psecBack">‹ Einstellungen</button><h1>${s[1]} ${s[2]}</h1>`;
@@ -1696,26 +1696,26 @@ const vHaushalt = () => `${syncCard()}${myDevicesCard()}`;
 const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil,
   gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt };
 // Untere Leiste: die täglichen Bereiche, jeweils mit eigener dezenter Farbe
-const TABS = [['heute', 'Heute', '🏠', '#1f8a5b'], ['ernaehrung', 'Essen', '🥗', '#d0782a'], ['einkauf', 'Einkauf', '🛒', '#2f6fb0'], ['training', 'Training', '💪', '#c2453d'], ['fortschritt', 'Verlauf', '📈', '#7a5cc2']];
+const TABS = [['heute', 'Heute', '🏠', '#a8ee0c'], ['ernaehrung', 'Essen', '🥗', '#a8ee0c'], ['einkauf', 'Einkauf', '🛒', '#a8ee0c'], ['training', 'Training', '💪', '#a8ee0c'], ['fortschritt', 'Verlauf', '📈', '#a8ee0c']];
 // ☰-Menü: seltener genutzte Bereiche (Platz für Erweiterungen)
 const DRAWER = [
   ['zyklus', '🌸', 'Zyklus', '#e8789f', () => isWoman()],
-  ['gesundheit', '❤️', 'Gesundheit', '#d0453f', () => true],
-  ['arzt', '🩺', 'Arzttermine & Impfungen', '#2f6fb0', () => true],
-  ['rezepte', '📖', 'Rezeptbuch', '#d0782a', () => true],
-  ['feste', '🎉', 'Genusstage & Feiern', '#c9a227', () => true],
-  ['haushalt', '👥', 'Haushalt & Geräte', '#1f8a5b', () => true],
+  ['gesundheit', '❤️', 'Gesundheit', '#a8ee0c', () => true],
+  ['arzt', '🩺', 'Arzttermine & Impfungen', '#a8ee0c', () => true],
+  ['rezepte', '📖', 'Rezeptbuch', '#a8ee0c', () => true],
+  ['feste', '🎉', 'Genusstage & Feiern', '#a8ee0c', () => true],
+  ['haushalt', '👥', 'Haushalt & Geräte', '#a8ee0c', () => true],
 ];
-const PAGE_TITLES = Object.fromEntries([...TABS.map(t => [t[0], t[2] + ' ' + t[1]]), ...DRAWER.map(d => [d[0], d[1] + ' ' + d[2]]), ['profil', '⚙️ Einstellungen']]);
-const pageColor = () => (TABS.find(t => t[0] === tab) || DRAWER.find(d => d[0] === tab) || [, , , '#1f8a5b'])[3];
+const PAGE_TITLES = Object.fromEntries([...TABS.map(t => [t[0], t[1]]), ...DRAWER.map(d => [d[0], d[2]]), ['profil', 'Einstellungen']]);
+const pageColor = () => (TABS.find(t => t[0] === tab) || DRAWER.find(d => d[0] === tab) || [, , , '#a8ee0c'])[3];
 function drawerHtml() {
   const p = S.profile, F = window.FPSync;
-  return `<div class="dpanel" role="dialog" aria-label="Menü">
+  return `<div class="dpanel" role="dialog" aria-label="Menü"><img class="dlogo" src="images/logo-leo.jpg" alt="Leo"><div class="dtag" style="text-align:center;padding-bottom:12px">werde ein geschmeidiger Leopard</div>
     <div class="dhead"><span class="pav">${p ? (p.name || '🙂').slice(0, 1).toUpperCase() : '🙂'}</span><div><b>${p ? p.name || 'Mein Profil' : 'Leo'}</b>
       <div class="small muted">${F && F.code ? '👥 Haushalt verbunden' : 'kein Haushalt verbunden'}</div></div></div>
     <div class="dsec">Mehr Bereiche</div>
     ${DRAWER.filter(d => d[4]()).map(([k, i, n, c]) => `<button class="ditem ${tab === k ? 'on' : ''}" data-tab="${k}" style="--c:${c}"><span class="dic">${i}</span>${n}</button>`).join('')}
-    <div class="dfoot"><div class="dtag">🐆 Leo · werde geschmeidig wie ein Leopard</div><button class="ditem" data-act="gosettings" style="--c:#66736d"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
+    <div class="dfoot"><button class="ditem" data-act="gosettings" style="--c:#a8ee0c"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
 }
 function openDrawer(open) {
   const d = $('#drawer'); if (open) d.innerHTML = drawerHtml();
@@ -1738,7 +1738,7 @@ function render() {
   if (!VIEWS[tab]) tab = 'heute';
   $('#nav').innerHTML = TABS.map(([id, n, i, c]) =>
     `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" style="--c:${c}" ${!S.profile ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
-  $('#apptitle').textContent = S.profile ? PAGE_TITLES[tab] || '🐆 Leo' : '🐆 Leo';
+  $('#apptitle').innerHTML = `<img class="amini" src="images/logo-mini.png" alt="">${S.profile ? (PAGE_TITLES[tab] || 'Leo') : 'Leo'}`;
   document.body.style.setProperty('--pc', pageColor());
   document.body.classList.toggle('nosetup', !S.profile);
   $('#view').innerHTML = VIEWS[tab]();

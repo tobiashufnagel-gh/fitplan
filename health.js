@@ -26,7 +26,7 @@ const hLast = (obj, n) => Array.from({ length: n }, (_, i) => iso(addDays(today(
 const hAvg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 
 /* ---------- Mini-Diagramme ---------- */
-function hLine(pts, { goal = null, color = '#1f8a5b', unit = '', h = 150, lines = null } = {}) {
+function hLine(pts, { goal = null, color = '#a8ee0c', unit = '', h = 150, lines = null } = {}) {
   // pts: [[isoDatum, Wert], ...] ; lines: weitere Reihen [{pts, color}]
   const all = [pts].concat(lines ? lines.map(l => l.pts) : []).flat();
   if (pts.length < 2) return `<p class="small muted">Ab zwei Einträgen erscheint hier ein Diagramm.</p>`;
@@ -42,7 +42,7 @@ function hLine(pts, { goal = null, color = '#1f8a5b', unit = '', h = 150, lines 
       ${s.pts.map(p => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.2" fill="#fff" stroke="${s.color}" stroke-width="2"><title>${dm(parse(p[0]))}: ${num(p[1], 1)} ${unit}</title></circle>`).join('')}`).join('')}
     <text x="${pl}" y="${h - 6}" class="ax">${dm(new Date(t0))}</text><text x="${W - pr}" y="${h - 6}" text-anchor="end" class="ax">${dm(new Date(t1))}</text></svg>`;
 }
-function hBars(rows, { goal = null, color = '#1f8a5b', fmt = v => num(v), h = 130 } = {}) {
+function hBars(rows, { goal = null, color = '#a8ee0c', fmt = v => num(v), h = 130 } = {}) {
   // rows: [[Label, Wert|undefined], ...]
   const W = 400, pb = 20, pt = 14, max = Math.max(goal || 0, ...rows.map(r => r[1] || 0)) * 1.1 || 1, bw = (W - 10) / rows.length;
   const y = v => pt + (1 - v / max) * (h - pt - pb);
@@ -86,7 +86,7 @@ function healthStatsCards() {
     out.push(`<div class="card"><h2>📏 Bauchumfang</h2>
       ${last ? `<div class="stats">${stat(num(last.v, 1) + ' cm', 'Aktuell · ' + amp(...waistRisk(last.v)))}${stat((w.length > 1 ? (last.v - w[0].v <= 0 ? '−' : '+') + num(Math.abs(last.v - w[0].v), 1) : '0') + ' cm', 'Seit Start')}
         ${stat(num(whr, 2), 'Taille/Größe · ' + amp(whr < .5 ? 'g' : whr < .6 ? 'm' : 'b', whr < .5 ? 'gut' : whr < .6 ? 'erhöht' : 'hoch'))}</div>
-        ${hLine(w.map(x => [x.d, x.v]), { goal: S.profile.sex === 'w' ? 80 : 94, unit: 'cm', color: '#2f6fb0' })}` : ''}
+        ${hLine(w.map(x => [x.d, x.v]), { goal: S.profile.sex === 'w' ? 80 : 94, unit: 'cm', color: '#a8ee0c' })}` : ''}
       <form class="row hform" data-hf="waist"><input type="date" name="d" value="${iso(today())}" max="${iso(today())}"><input type="number" name="v" step="0.5" min="40" max="250" placeholder="cm" inputmode="decimal" required><button class="btn primary">Speichern</button></form>
       <p class="small muted" style="margin-bottom:0">Messen auf Höhe des Bauchnabels, morgens, entspannt ausatmen. Ideal: Taille kleiner als die halbe Körpergröße (${num(S.profile.height / 2)} cm). Die gestrichelte Linie zeigt die Grenze für ein günstiges Risiko.</p></div>`);
   }
@@ -97,11 +97,11 @@ function healthStatsCards() {
     out.push(`<div class="grid">
       ${hOn('sleep') ? `<div class="card"><h2>😴 Schlaf – 14 Tage</h2>
         <div class="row spread small"><span>Ø <b>${slH.length ? num(hAvg(slH), 1) + ' h' : '–'}</b></span><span>Qualität Ø ${slQ.length ? '★ ' + num(hAvg(slQ), 1) : '–'}</span></div>
-        ${hBars(sl.map(([d, v]) => [DAYS[wd(parse(d))].slice(0, 2), v && v.h]), { goal: 7, color: '#6b5fc7', fmt: v => num(v, 1) + ' h' })}
+        ${hBars(sl.map(([d, v]) => [DAYS[wd(parse(d))].slice(0, 2), v && v.h]), { goal: 7, color: '#9fd8ff', fmt: v => num(v, 1) + ' h' })}
         <p class="small muted" style="margin-bottom:0">${slH.length && hAvg(slH) < 6.5 ? '⚠️ Wenig Schlaf erhöht Hunger- und Stresshormone – versuch 7–9 Stunden.' : '7–9 Stunden Schlaf helfen beim Abnehmen: weniger Heißhunger, mehr Energie fürs Training.'}</p></div>` : ''}
       ${hOn('steps') ? `<div class="card"><h2>🚶 Schritte – 14 Tage</h2>
         <div class="row spread small"><span>Ø <b>${st.length ? num(hAvg(st)) : '–'}</b></span><span>${streak > 1 ? `🔥 ${streak} Tage Ziel in Folge` : `Ziel ${num(h.stepGoal)}`}</span></div>
-        ${hBars(DAYS14.map(([d, v]) => [DAYS[wd(parse(d))].slice(0, 2), v]), { goal: h.stepGoal, color: '#1f8a5b' })}
+        ${hBars(DAYS14.map(([d, v]) => [DAYS[wd(parse(d))].slice(0, 2), v]), { goal: h.stepGoal, color: '#a8ee0c' })}
         <p class="small muted" style="margin-bottom:0">${st.length ? `≈ ${num(hAvg(st) * 0.04)} kcal pro Tag durch Gehen.` : ''} Alltagsbewegung zählt oft mehr als das Training selbst.</p></div>` : ''}
     </div>`);
   }
