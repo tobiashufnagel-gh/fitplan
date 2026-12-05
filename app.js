@@ -21,7 +21,7 @@ const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfoh
 /* ---------- Speicher ---------- */
 const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null });
 // Diese Einstellungen gelten für den ganzen Haushalt (werden geteilt); alles andere im Profil ist persönlich
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'shopDays'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'shopDays'];
 // Haushalts-Einstellung ändern: im eigenen Profil und im geteilten Teil
 const setHH = (k, v) => { if (S.profile) S.profile[k] = v; S.hh = Object.assign(S.hh || {}, { [k]: v }); };
 const pickHH = p => { const o = {}; for (const k of HH_KEYS) if (p && p[k] !== undefined) o[k] = p[k]; return o; };
@@ -284,9 +284,11 @@ function weekBalance(wk) {
 // Rezepte, die zur Ernährungsweise passen und nicht ausgeschlossen sind
 function pool(type) {
   const all = RECIPES.filter(r => r.t === type && !r.cake && (S.profile.diet !== 'veg' || r.veg));
-  const ok = all.filter(r => !S.ban[r.id]);
+  const ok = all.filter(r => !S.ban[r.id] && (S.profile.tofu || !hasTofu(r)));
   return ok.length ? ok : all;
 }
+// Tofu-Gerichte nur auf Wunsch (Schalter im Profil)
+const hasTofu = r => r.ing.some(([k]) => /tofu/.test(k)) || /tofu/i.test(r.n);
 // Gewichtete Zufallsauswahl, die die Wochenregeln einhält:
 // Fleisch-Budget nicht überschreiten, 1–2× Fisch und ≥ 3× Hülsenfrüchte bevorzugen, Favoriten öfter.
 function pickBalanced(type, avoid, st, target, mult = 1) {
@@ -775,6 +777,7 @@ function vHeute() {
     </div>
   </div>
   ${suppTodayCard()}
+  ${healthTodayCard()}
   <div class="card">
     <h2>⚖️ Gewicht eintragen</h2>
     ${weightForm()}
@@ -1261,11 +1264,12 @@ function achievements(start, cur, pts, woDone) {
   if (bmi0 >= 30) list.push({ i: '💪', n: 'BMI unter 30', d: 'Raus aus der Adipositas-Klasse', v: bmi < 30 ? 1 : 0, of: 1, bmi: [bmi, 30] });
   if (bmi0 >= 25) list.push({ i: '💚', n: 'BMI unter 25', d: 'Normalgewicht', v: bmi < 25 ? 1 : 0, of: 1, bmi: [bmi, 25] });
   for (const k of [1, 10, 25, 50, 100]) list.push({ i: k >= 50 ? '🔥' : '🏃', n: k === 1 ? 'Erstes Training' : `${k} Trainings`, d: 'Einheiten erledigt', v: woDone, of: k });
+  if (typeof healthAch === 'function') list.push(...healthAch()); // Bauchumfang, Schritte, Schlaf, Blutdruck
   return list.map(a => {
     const done = a.v >= a.of - 1e-9;
     let prog = Math.max(0, Math.min(1, a.v / a.of));
     if (a.bmi) prog = done ? 1 : Math.max(0, Math.min(1, 1 - (a.bmi[0] - a.bmi[1]) / 10));
-    const left = a.kg ? `noch ${num(Math.max(0, a.of - a.v), 1)} kg` : a.pctb ? `${num(Math.min(a.v, 100))} %` : a.bmi ? `BMI ${num(a.bmi[0], 1)}` : `${num(Math.min(a.v, a.of))} / ${a.of}`;
+    const left = a.kg ? `noch ${num(Math.max(0, a.of - a.v), 1)} kg` : a.cm ? `noch ${num(Math.max(0, a.of - a.v), 1)} cm` : a.pctb ? `${num(Math.min(a.v, 100))} %` : a.bmi ? `BMI ${num(a.bmi[0], 1)}` : `${num(Math.min(a.v, a.of))} / ${a.of}`;
     return Object.assign(a, { done, prog, left });
   });
 }
@@ -1323,6 +1327,7 @@ function vFortschritt() {
     <div class="badges">${ach.map(a => `<div class="badge ${a.done ? 'on' : ''}" title="${a.d}"><span class="bi">${a.i}</span><span class="bn">${a.n}</span></div>`).join('')}</div>
   </div>
   ${suppStatsCard()}
+  ${healthStatsCards()}
   <div class="grid">
     <div class="card">
       <h2>⚖️ Gewicht eintragen</h2>
@@ -1391,6 +1396,7 @@ function vProfil() {
       <label class="f">Thermomix TM6 ${sel('tm6', [['0', 'Nein'], ['1', 'Ja – mind. 4 TM-Rezepte pro Woche']], p.tm6 ? '1' : '0')}</label>
       <label class="f">Schnell & einfach ${sel('quick', [['0', 'Normal'], ['1', 'Bevorzugen – täglich 1 Hauptgericht schnell (≤ 20 Min., ≤ 5 Zutaten) oder ohne Kochen']], p.quick ? '1' : '0')}</label>
       <label class="f">Mediterrane Küche ${sel('med', [['0', 'Normal'], ['1', 'Bevorzugen (Olivenöl, Gemüse, Hülsenfrüchte, Fisch, Feta …)']], p.med ? '1' : '0')}</label>
+      <label class="f">Tofu-Gerichte ${sel('tofu', [['0', 'Nein, nicht einplanen'], ['1', 'Ja, dürfen vorkommen']], p.tofu ? '1' : '0')}</label>
     </div>
     <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
     ${chips('sd', sd)}
@@ -1412,6 +1418,7 @@ function vProfil() {
   ${S.profile ? packsCard() : ''}
   ${S.profile ? vFeasts() : ''}
   ${S.profile ? suppSettingsCard() : ''}
+  ${S.profile ? healthSettingsCard() : ''}
   ${S.profile ? voiceCard() : ''}
   <div class="card"><h2>Daten & Geräte</h2><div class="row">
     ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
@@ -1423,8 +1430,19 @@ function vProfil() {
 const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil };
 const TABS = [['heute', 'Heute', '🏠'], ['ernaehrung', 'Essen', '🥗'], ['einkauf', 'Einkauf', '🛒'], ['training', 'Training', '💪'], ['fortschritt', 'Verlauf', '📈'], ['zyklus', 'Zyklus', '🌸'], ['profil', 'Profil', '⚙️']];
 
+// Bereits geplante Tofu-Gerichte (ab heute) austauschen, solange Tofu nicht gewünscht ist
+function purgeTofu() {
+  if (!S.profile || S.profile.tofu) return false;
+  const t = iso(today()); let n = 0;
+  for (const wk of Object.keys(S.meals)) S.meals[wk].days.forEach((day, i) => {
+    const d = addDays(parse(wk), i); if (iso(d) < t) return;
+    for (const mt of MEALTYPES) { const r = RECIPES.find(x => x.id === day[mt.id]); if (r && hasTofu(r)) { const nx = nextRecipe(mt.id, r.id, S.meals[wk].days, d); if (nx !== r.id && !hasTofu(R(nx))) { day[mt.id] = nx; n++; } } }
+  });
+  return n > 0;
+}
 function render() {
   if (tab === 'zyklus' && !isWoman()) tab = S.profile ? 'heute' : 'profil';
+  if (purgeTofu()) save();
   $('#nav').innerHTML = TABS.filter(([id]) => id !== 'zyklus' || isWoman()).map(([id, n, i]) =>
     `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" ${!S.profile && id !== 'profil' ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
   $('#view').innerHTML = VIEWS[tab]();
@@ -1782,7 +1800,7 @@ document.addEventListener('submit', e => {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
       mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
-      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
+      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
     };
     if (!p.shopDays.length) p.shopDays = [5];
@@ -1796,7 +1814,7 @@ document.addEventListener('submit', e => {
     const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
     // Essensplan nur neu würfeln, wenn sich Haushalts-Einstellungen wirklich ändern (nicht, wenn ein neues Mitglied nur seine Körperdaten anlegt)
     const hhChanged = k => S.hh ? JSON.stringify(S.hh[k]) !== JSON.stringify(p[k]) : changed(k);
-    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     S.hh = pickHH(p);
     if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
