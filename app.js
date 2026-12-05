@@ -19,7 +19,7 @@ const ACTIVITY = [
 const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
 
 /* ---------- Speicher ---------- */
-const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [] });
+const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [] });
 
 /* ---------- Fotos ---------- */
 const hasPhoto = id => typeof PHOTOS !== 'undefined' && !!PHOTOS[id];
@@ -45,6 +45,13 @@ function load() {
 let S = load();
 const save = () => { localStorage.setItem(STORE, JSON.stringify(S)); if (window.FPSync) window.FPSync.onLocalSave(); };
 
+/* ---------- Eigene Rezepte (z. B. Lieblingsfrühstück) ---------- */
+function applyMyRecipes() {
+  for (let i = RECIPES.length - 1; i >= 0; i--) if (RECIPES[i].mine) RECIPES.splice(i, 1);
+  for (const r of S.myRecipes || []) if (r && r.id && Array.isArray(r.ing) && r.ing.every(([k]) => ING[k])) RECIPES.push(Object.assign({}, r, { mine: true }));
+}
+applyMyRecipes();
+
 /* ---------- Haushalts-Sync (sync.js) ---------- */
 let pendingJoin = (location.hash.match(/haushalt=([a-z0-9]{12,})/) || [])[1] || null;
 window.FP = {
@@ -53,6 +60,7 @@ window.FP = {
     const hadProfile = !!S.profile, before = JSON.stringify(S);
     S = Object.assign(blank(), next);
     if (JSON.stringify(S) === before) return;
+    applyMyRecipes();
     localStorage.setItem(STORE, JSON.stringify(S));
     if (!hadProfile && S.profile) tab = 'heute';
     // Nicht mitten im Training, in einem Rezept oder beim Tippen neu zeichnen
@@ -514,6 +522,7 @@ function srcLabel(r) {
 }
 function tags(r, date, type) {
   const t = [];
+  if (r.mine) t.push('<span class="tag df">🏠 Eigenes Rezept</span>');
   if (r.pack) t.push(`<span class="tag df">${srcLabel(r)}</span>`);
   if (r.healthy && r.pack) t.push('<span class="tag healthy">💚 besonders gesund</span>');
   if (isTM(r)) t.push('<span class="tag tm">TM</span>');
@@ -1186,6 +1195,7 @@ function vProfil() {
     <p class="small muted" style="margin-bottom:0">Defizit ca. ${num(c.realDeficit)} kcal/Tag. Training kommt als Bonus dazu – die Kalorien musst du nicht „zurückessen“.
     Die Prognose wird Woche für Woche mit sinkendem Bedarf berechnet; der spätere Wert rechnet einen realistischen Puffer ein (der Körper passt sich an, Feiertage, Alltag). Plateaus von 1–3 Wochen sind normal.</p></div>`;
   }
+  const saveBtn = S.profile ? '<div class="row" style="margin-top:12px"><button class="btn primary" data-stay="1">💾 Speichern</button></div>' : '';
   const chips = (name, sel) => `<div class="chips">${DAYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`;
   return `<h1>⚙️ ${S.profile ? 'Profil & Einstellungen' : 'Willkommen bei FitPlan!'}</h1>
   ${S.profile ? '' : '<div class="card info">Gib ein paar Daten ein – daraus berechnet die App dein Kalorienziel, einen Wochen-Ernährungsplan mit Einkaufsliste und einen Trainingsplan. Alle Daten bleiben nur auf diesem Gerät.</div>'}
@@ -1199,7 +1209,7 @@ function vProfil() {
       <label class="f">Zielgewicht (kg)<input type="number" name="goal" step="0.1" min="35" max="300" value="${p.goal}" inputmode="decimal" required></label>
       <label class="f">Alltagsaktivität ${sel('activity', ACTIVITY, p.activity)}</label>
       <label class="f">Abnehm-Tempo ${sel('rate', RATES, p.rate)}</label>
-    </div></div>
+    </div>${saveBtn}</div>
     <div class="card"><h2>Ernährung & Einkauf</h2><div class="form-grid">
       <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
       <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
@@ -1207,13 +1217,15 @@ function vProfil() {
       <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['1', 'Ja – Mittagessen für 2 Tage vorkochen']], p.mealprep ? '1' : '0')}</label>
       <label class="f">Personen im Haushalt ${sel('persons', [1, 2, 3, 4, 5, 6].map(n => [n, n === 1 ? '1 Person' : `${n} Personen`]), p.persons || 1)}</label>
       <label class="f">Frühstück ${sel('breakfast', [['abwechslung', 'Abwechslungsreich'], ['gleich', 'Meist gleich (Mo–Fr)']], p.breakfast || 'abwechslung')}</label>
-      <label class="f">Lieblingsfrühstück ${sel('breakfastId', RECIPES.filter(r => r.t === 'fruehstueck').map(r => [r.id, r.n]), p.breakfastId || 'f8')}</label>
+      <label class="f">Lieblingsfrühstück ${sel('breakfastId', RECIPES.filter(r => r.t === 'fruehstueck' && (isMuesli(r) || r.mine || r.id === (p.breakfastId || 'f8'))).map(r => [r.id, (r.mine ? '🏠 ' : '') + r.n]), p.breakfastId || 'f8')}
+        ${S.profile ? '<span class="row" style="margin-top:6px;gap:6px"><button type="button" class="btn" data-act="findBreakfast">🔍 Anderes suchen</button><button type="button" class="btn" data-act="myBreakfast">＋ Eigenes</button></span>' : ''}</label>
       <label class="f">Gesunder Kuchen (Sonntag) ${sel('cake', [['zwei', 'Alle 2 Wochen'], ['woche', 'Jede Woche'], ['nie', 'Nie']], p.cake || 'zwei')}</label>
       <label class="f">Thermomix TM6 ${sel('tm6', [['0', 'Nein'], ['1', 'Ja – mind. 4 TM-Rezepte pro Woche']], p.tm6 ? '1' : '0')}</label>
       <label class="f">Schnell & einfach ${sel('quick', [['0', 'Normal'], ['1', 'Bevorzugen (wenig Zutaten, ≤ 15 Min., ohne Kochen)']], p.quick ? '1' : '0')}</label>
     </div>
     <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
     ${chips('sd', sd)}
+    ${saveBtn}
     </div>
     <div class="card"><h2>Training</h2>
       <p class="small muted">An welchen Tagen kannst du trainieren?</p>
@@ -1222,6 +1234,7 @@ function vProfil() {
         <label class="f">Fitness-Level ${sel('level', [['ein', 'Einsteiger / lange nichts gemacht'], ['fort', 'Etwas Erfahrung / regelmäßig aktiv']], p.level)}</label>
         <label class="f">Lieblings-Ausdauersport ${sel('cardio', [['gehen', '🚶 Zügiges Gehen'], ['rad', '🚴 Radfahren / Ergometer'], ['schwimmen', '🏊 Schwimmen']], p.cardio)}</label>
       </div>
+      ${saveBtn}
     </div>
     <div class="row"><button class="btn primary">${S.profile ? 'Speichern & Pläne aktualisieren' : 'Los geht’s – Pläne erstellen'}</button></div>
   </form>
@@ -1306,6 +1319,52 @@ function openRecipe(ctx) {
   document.body.classList.add('noscroll');
 }
 function closeModal() { $('#modal').classList.add('hidden'); document.body.classList.remove('noscroll'); modalCtx = null; }
+
+// Eigenes Frühstück anlegen (Zutaten aus der Nährwert-Datenbank, damit Kalorien & Einkaufsliste stimmen)
+function openMyBreakfast() {
+  const opts = '<option value="">– Zutat wählen –</option>' + Object.entries(ING).sort((a, b) => a[1].n.localeCompare(b[1].n, 'de'))
+    .map(([k, i]) => `<option value="${k}">${i.n} (${i.u || 'g'})</option>`).join('');
+  const mine = (S.myRecipes || []).filter(r => r.t === 'fruehstueck');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">🌅 Eigenes Frühstück</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <p class="small muted">Menge für <b>1 Portion</b> angeben. Die App rechnet daraus Kalorien und Eiweiß, passt die Portion an dein Ziel an und setzt die Zutaten auf die Einkaufsliste.</p>
+    <form id="bform">
+      <label class="f">Name<input name="n" required maxlength="60" placeholder="z. B. Joghurt mit Beeren & Nüssen"></label>
+      ${[0, 1, 2, 3, 4, 5].map(i => `<div class="form-grid" style="grid-template-columns:2fr 1fr;margin-top:6px">
+        <select name="k${i}" aria-label="Zutat ${i + 1}">${opts}</select>
+        <input name="g${i}" type="number" min="1" max="1000" inputmode="numeric" placeholder="Menge" aria-label="Menge ${i + 1}"></div>`).join('')}
+      <label class="f" style="margin-top:8px">Zubereitungszeit (Min.)<input name="min" type="number" min="1" max="120" value="5" inputmode="numeric"></label>
+      <label class="f">Zubereitung (eine Zeile pro Schritt, optional)<textarea name="steps" rows="3"></textarea></label>
+      <div class="row" style="margin-top:10px"><button class="btn primary">💾 Speichern & als Lieblingsfrühstück wählen</button></div>
+    </form>
+    ${mine.length ? `<h3 style="margin-top:16px">Deine eigenen Frühstücke</h3>
+      <table class="t">${mine.map(r => `<tr><td>${esc(r.n)}</td><td class="n"><button class="btn" data-act="myDel" data-id="${r.id}">🗑️ Löschen</button></td></tr>`).join('')}</table>` : ''}
+  </div>`;
+  $('#modal').classList.remove('hidden');
+  document.body.classList.add('noscroll');
+}
+// Müsli-/Haferflocken-Frühstücke für die Kurzauswahl; alle anderen über die Suche
+const isMuesli = r => /müsli|muesli|granola|porridge|oats|bircher/i.test(r.n) && !/drink|pancake/i.test(r.n);
+function breakfastList(q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const list = RECIPES.filter(r => r.t === 'fruehstueck' && !S.ban[r.id] && words.every(w => (r.n + ' ' + r.ing.map(([k]) => ING[k].n).join(' ')).toLowerCase().includes(w)))
+    .sort((a, b) => a.n.localeCompare(b.n, 'de'));
+  const cur = S.profile && S.profile.breakfastId;
+  return list.length ? list.map(r => { const s = mealStats(r); return `<button class="btn" style="display:block;width:100%;text-align:left;margin-top:6px" data-act="pickBreakfast" data-id="${r.id}">${r.id === cur ? '✅ ' : ''}${r.mine ? '🏠 ' : ''}${r.n} <span class="small muted">· ${Math.round(s.k)} kcal · ${Math.round(s.p)} g Eiweiß · ${r.min} Min.${r.pack ? ' · ' + srcLabel(r) : ''}</span></button>`; }).join('')
+    : '<p class="small muted">Nichts gefunden.</p>';
+}
+function openFindBreakfast() {
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">🔍 Frühstück suchen</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <input id="bsearch" type="search" placeholder="z. B. Ei, Quark, Brot, Smoothie …" style="width:100%;margin-top:10px" autocomplete="off">
+    <div id="blist">${breakfastList('')}</div>
+  </div>`;
+  $('#modal').classList.remove('hidden');
+  document.body.classList.add('noscroll');
+}
+document.addEventListener('input', e => { if (e.target.id === 'bsearch') $('#blist').innerHTML = breakfastList(e.target.value); });
+function resetFutureMeals() { const cur = weekKey(new Date()); for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k]; }
 
 // Ausgeschlossenes Rezept ab heute aus allen geplanten Tagen entfernen
 function replaceBanned(id) {
@@ -1443,6 +1502,22 @@ document.addEventListener('click', async e => {
     }
     case 'delW': if (!confirm('Eintrag löschen?')) return; S.weights = S.weights.filter(x => x.d !== t.dataset.k); save(); break;
     case 'close': closeModal(); return;
+    case 'myBreakfast': openMyBreakfast(); return;
+    case 'findBreakfast': openFindBreakfast(); return;
+    case 'pickBreakfast': {
+      if (!S.profile) return;
+      S.profile.breakfastId = t.dataset.id;
+      resetFutureMeals(); save(); closeModal(); render();
+      toast('🌅 Lieblingsfrühstück: ' + R(t.dataset.id).n);
+      return;
+    }
+    case 'myDel': {
+      if (!confirm('Dieses eigene Frühstück löschen?')) return;
+      S.myRecipes = (S.myRecipes || []).filter(r => r.id !== t.dataset.id);
+      if (S.profile && S.profile.breakfastId === t.dataset.id) S.profile.breakfastId = 'f8';
+      resetFutureMeals(); save(); applyMyRecipes(); render(); openMyBreakfast(); toast('🗑️ Gelöscht.');
+      return;
+    }
     case 'export': {
       const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
       const link = document.createElement('a');
@@ -1485,6 +1560,21 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target);
+  if (e.target.id === 'bform') {
+    const acc = {};
+    for (let i = 0; i < 6; i++) { const k = fd.get('k' + i), g = +fd.get('g' + i); if (k && ING[k] && g > 0) acc[k] = (acc[k] || 0) + g; }
+    const ing = Object.entries(acc);
+    if (!ing.length) { alert('Bitte mindestens eine Zutat mit Menge angeben.'); return; }
+    const clean = s => String(s || '').replace(/&/g, '+').replace(/[<>"]/g, '').trim(); // wird im Haushalt geteilt und als HTML angezeigt
+    const steps = clean(fd.get('steps')).split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12);
+    const r = { id: 'u' + Date.now().toString(36), t: 'fruehstueck', n: clean(fd.get('n')).slice(0, 60) || 'Mein Frühstück', min: Math.max(1, +fd.get('min') || 5),
+      ing, veg: !ing.some(([k]) => GROUP[k] === 'fleisch' || GROUP[k] === 'fisch'), steps: steps.length ? steps : ['Alle Zutaten zusammen anrichten.'] };
+    S.myRecipes = (S.myRecipes || []).concat(r);
+    if (S.profile) S.profile.breakfastId = r.id;
+    resetFutureMeals(); save(); applyMyRecipes(); closeModal(); render();
+    toast('🌅 Eigenes Frühstück gespeichert und als Lieblingsfrühstück gewählt.');
+    return;
+  }
   if (e.target.id === 'joinForm') {
     const raw = String(fd.get('code')).trim().toLowerCase();
     const code = (raw.match(/haushalt=([a-z0-9]{12,})/) || raw.match(/^([a-z0-9]{12,})$/) || [])[1];
@@ -1528,8 +1618,9 @@ document.addEventListener('submit', e => {
     if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
     tab = old ? 'profil' : 'heute';
+    const stay = old && e.submitter && e.submitter.dataset.stay, y = window.scrollY;
     render();
-    window.scrollTo(0, 0);
+    window.scrollTo(0, stay ? y : 0);
     toast(old ? '✅ Gespeichert.' : '🎉 Deine Pläne sind fertig!');
   }
 });

@@ -3,7 +3,7 @@
 // Datenaufbau: households/<Code>/parts/<Teil> = JSON-Text, .../meals/<Woche> = JSON-Text,
 //              .../bought/<Einkauf>/<Zutat> = Gramm (einzeln, damit gleichzeitiges Abhaken nichts überschreibt)
 const SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
-const PARTS = ['profile', 'weights', 'workouts', 'fav', 'ban', 'feasts', 'catOrder', 'packs'];
+const PARTS = ['profile', 'weights', 'workouts', 'fav', 'ban', 'feasts', 'catOrder', 'packs', 'myRecipes'];
 const KEY = 'fitplan_household';
 
 const state = { db: null, api: null, hid: localStorage.getItem(KEY), status: 'off', last: { parts: {}, meals: {}, bought: {} }, timer: null, unsub: null, error: '' };
