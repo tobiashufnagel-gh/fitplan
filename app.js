@@ -736,6 +736,7 @@ function vHeute() {
     if (isSkipped(t, mt.id)) continue;
     if (day.eaten && day.eaten[mt.id]) { const r = R(day[mt.id]); const n = nut(r, factorFor(r, mt.id, c.target)); eatenK += n.k; eatenP += n.p; }
   }
+  const sn = suppNutrition(iso(t)); eatenK += sn.k; eatenP += sn.p; // z. B. Eiweißshake
   const W = WORKOUTS[wo.type];
   const lastW = currentWeight();
   const startW = S.weights.length ? [...S.weights].sort((a, b) => a.d.localeCompare(b.d))[0].w : S.profile.weight;
@@ -745,6 +746,7 @@ function vHeute() {
   ${feast ? `<div class="card">${feastBox(t, false)}</div>` : ''}
   ${upcomingFeast ? `<div class="card info">🎉 <b>${feastOf(upcomingFeast).name}</b> ist ${(upcomingFeast - t) / 864e5 === 1 ? 'morgen' : 'übermorgen'} – an dem Tag ${feastOf(upcomingFeast).mode === 'tag' ? 'ist nichts geplant' : 'ist das Abendessen frei'}. Bis dahin einfach normal weiter nach Plan.</div>` : ''}
   ${shopReminder()}
+  ${cycTodayChip()}
   <div class="card">
     <div class="stats">
       ${stat(num(c.target) + ' kcal', 'Dein Tagesziel')}
@@ -772,6 +774,7 @@ function vHeute() {
         <label class="row"><input type="checkbox" class="check" data-act="wodone" data-wk="${wk}" data-d="${i}" ${wo.done ? 'checked' : ''}> <b>Erledigt!</b></label>` : ''}
     </div>
   </div>
+  ${suppTodayCard()}
   <div class="card">
     <h2>⚖️ Gewicht eintragen</h2>
     ${weightForm()}
@@ -1319,6 +1322,7 @@ function vFortschritt() {
     ${next.length ? `<p class="small muted" style="margin:10px 0 6px">Als Nächstes:</p><div class="nextlist">${next.map(a => `<div class="nexta"><span class="bi">${a.i}</span><div class="nb"><b>${a.n}</b><span class="small muted">${a.d}</span><div class="bar"><div style="width:${Math.round(a.prog * 100)}%"></div></div></div><span class="small nl">${a.left}</span></div>`).join('')}</div>` : ''}
     <div class="badges">${ach.map(a => `<div class="badge ${a.done ? 'on' : ''}" title="${a.d}"><span class="bi">${a.i}</span><span class="bn">${a.n}</span></div>`).join('')}</div>
   </div>
+  ${suppStatsCard()}
   <div class="grid">
     <div class="card">
       <h2>⚖️ Gewicht eintragen</h2>
@@ -1407,6 +1411,7 @@ function vProfil() {
   ${syncCard()}
   ${S.profile ? packsCard() : ''}
   ${S.profile ? vFeasts() : ''}
+  ${S.profile ? suppSettingsCard() : ''}
   ${S.profile ? voiceCard() : ''}
   <div class="card"><h2>Daten & Geräte</h2><div class="row">
     ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
@@ -1415,11 +1420,12 @@ function vProfil() {
   </div><p class="small muted" style="margin-bottom:0">Daten werden nur auf diesem Gerät gespeichert. Mit „Backup speichern“ und „Backup laden“ kannst du deine Daten z. B. vom PC aufs Handy übertragen.</p></div>`;
 }
 
-const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, profil: vProfil };
-const TABS = [['heute', 'Heute', '🏠'], ['ernaehrung', 'Essen', '🥗'], ['einkauf', 'Einkauf', '🛒'], ['training', 'Training', '💪'], ['fortschritt', 'Verlauf', '📈'], ['profil', 'Profil', '⚙️']];
+const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil };
+const TABS = [['heute', 'Heute', '🏠'], ['ernaehrung', 'Essen', '🥗'], ['einkauf', 'Einkauf', '🛒'], ['training', 'Training', '💪'], ['fortschritt', 'Verlauf', '📈'], ['zyklus', 'Zyklus', '🌸'], ['profil', 'Profil', '⚙️']];
 
 function render() {
-  $('#nav').innerHTML = TABS.map(([id, n, i]) =>
+  if (tab === 'zyklus' && !isWoman()) tab = S.profile ? 'heute' : 'profil';
+  $('#nav').innerHTML = TABS.filter(([id]) => id !== 'zyklus' || isWoman()).map(([id, n, i]) =>
     `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" ${!S.profile && id !== 'profil' ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
   $('#view').innerHTML = VIEWS[tab]();
 }
