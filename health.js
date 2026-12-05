@@ -154,7 +154,7 @@ async function photoDel(id) { const db = await photoDb(); return new Promise(res
 async function renderPhotos() {
   const box = document.getElementById('photobox'); if (!box) return;
   let ps = []; try { ps = await photoAll(); } catch (e) { box.innerHTML = '<p class="small muted">Fotos werden in diesem Browser nicht unterstützt.</p>'; return; }
-  if (!ps.length) { box.innerHTML = '<p class="small muted">Noch keine Fotos. Das erste Foto ist dein „Vorher“ – du wirst es später lieben. 💪</p>'; return; }
+  if (!ps.length) { box.innerHTML = emptyBox('Noch keine Fotos', 'Das erste Foto ist dein „Vorher“ – du wirst es später lieben. 💪', '📸'); return; }
   const a = ps[0], b = ps.at(-1), wAt = d => { const w = [...S.weights].filter(x => x.d <= d).sort((x, y) => x.d.localeCompare(y.d)).at(-1); return w ? num(w.w, 1) + ' kg' : ''; };
   box.innerHTML = `${ps.length > 1 ? `<div class="compare"><figure><img src="${a.img}" alt="Vorher"><figcaption>Vorher · ${dm(parse(a.d))}${parse(a.d).getFullYear()}<br>${wAt(a.d)}</figcaption></figure>
     <figure><img src="${b.img}" alt="Jetzt"><figcaption>Jetzt · ${dm(parse(b.d))}${parse(b.d).getFullYear()}<br>${wAt(b.d)}</figcaption></figure></div>` : ''}
@@ -280,11 +280,16 @@ function docsCard() {
   const row = a => `<tr><td><b>${DAYS[wd(parse(a.d))]} ${dm(parse(a.d))}${parse(a.d).getFullYear()}</b>${a.t ? ' · ' + a.t : ''}<div class="small">${a.who}${a.note ? ' <span class="muted">– ' + a.note + '</span>' : ''}</div></td>
     <td class="n"><button class="btn icon danger" data-h="apdel" data-id="${a.id}" title="Löschen">✕</button></td></tr>`;
   return `<div class="card"><h2>🩺 Arzttermine & Vorsorge</h2>
-    ${up.length ? `<h3>Anstehend</h3><table class="t">${up.map(row).join('')}</table>` : '<p class="small muted">Keine anstehenden Termine.</p>'}
+    ${up.length ? `<h3>Anstehend</h3><table class="t">${up.map(row).join('')}</table>` : emptyBox('Keine anstehenden Termine', 'Termin unten eintragen oder die Kalenderdatei aus der Doctolib-Mail auswählen.', '🩺')}
     <form class="hform apform" data-hf="appt"><input type="date" name="d" value="${t}" required><input type="time" name="t">
       <input name="who" list="docList" placeholder="Arzt / Anlass" maxlength="40" required style="flex:1;min-width:140px"><input name="note" placeholder="Notiz (optional)" maxlength="60" style="flex:1;min-width:120px">
       <datalist id="docList">${['Hausarzt', 'Zahnarzt', 'Frauenarzt', 'Hautarzt', 'Augenarzt', 'Urologe', 'Orthopäde', 'Internist', 'Blutabnahme', 'Physiotherapie', 'Ernährungsberatung'].map(x => `<option value="${x}">`).join('')}</datalist>
       <button class="btn primary">＋ Termin</button></form>
+    <div class="row" style="margin-top:8px;gap:8px">
+      <label class="btn">📎 Termin aus Kalender-Datei (.ics)<input type="file" accept=".ics,text/calendar" data-h="icsin" hidden></label>
+      ${up.length ? '<button class="btn" data-ics="arzt">📅 In meinen Kalender</button>' : ''}
+    </div>
+    <p class="small muted" style="margin:6px 0 0">Doctolib-Mail: Anhang „.ics“ speichern und hier auswählen – oder in Gmail den Anhang über <b>Teilen → Leo</b> schicken. Der Export legt die Termine mit Erinnerung (1 Tag & 2 Std. vorher) in deinen Kalender.</p>
     ${past.length ? `<details style="margin-top:8px"><summary>Vergangene Termine</summary><table class="t">${past.map(row).join('')}</table></details>` : ''}
     <h3 style="margin-top:16px">Vorsorge ${dueN ? `<span class="amp m">${dueN} offen</span>` : '<span class="amp g">alles im Plan</span>'}</h3>
     <table class="t vtab">${vs.map(([k, n, , a0, , m, hint]) => { const last = (h.vors || {})[k], [c, txt] = age < a0 ? ['n', `ab ${a0} Jahren`] : dueState(last, m, true);

@@ -13,9 +13,12 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Leo">
+  <link rel="preload" href="fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <script>try { if (localStorage.getItem('fitplan_theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {}</script>
 </head>
 <body>
+  <div id="splash"><img src="images/logo-leo.jpg" alt="Leo"><p>werde ein geschmeidiger Leopard</p></div>
   <header class="appbar">
     <button class="abtn" data-act="drawer" aria-label="Menü öffnen"><span class="burger"><i></i><i></i><i></i></span></button>
     <div class="apptitle" id="apptitle"><img class="amini" src="images/logo-mini.png" alt="">Leo</div>
@@ -34,7 +37,9 @@
   <script src="anim.js"></script>
   <script src="extras.js"></script>
   <script src="health.js"></script>
+  <script src="alltag.js"></script>
   <script src="app.js"></script>
+  <script src="ical.js"></script>
   <script src="packs.js"></script>
   <script src="sync-config.js"></script>
   <script type="module" src="sync.js"></script>

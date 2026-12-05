@@ -5,13 +5,27 @@
 //              .../bought/<Einkauf>/<Zutat> = Gramm (einzeln, damit gleichzeitiges Abhaken nichts überschreibt)
 //              .../members/<Geräte-ID> = JSON-Text {n: Name, t: Kalorienziel} – für die Portionen aller
 const SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
-const PARTS = ['hh', 'fav', 'ban', 'feasts', 'catOrder', 'packs', 'myRecipes', 'kid', 'shopExtra'];
+const PARTS = ['hh', 'feasts', 'catOrder', 'packs', 'myRecipes', 'stockUse'];
+// Einzeln gespeichert (pro Eintrag), damit gleichzeitige Änderungen auf mehreren Handys nichts überschreiben
+const MAPS = ['fav', 'ban', 'kid', 'stock', 'shopExtra'];
+const encK = k => encodeURIComponent(k).replace(/\./g, '%2E'), decK = k => decodeURIComponent(k);
+function toMap(p, v) {
+  const o = {};
+  if (p === 'shopExtra') { for (const x of (Array.isArray(v) ? v : [])) if (x && x.id) o[encK(x.id)] = JSON.stringify(x); }
+  else for (const k in (v || {})) if (v[k] != null && v[k] !== false) o[encK(k)] = JSON.stringify(v[k]);
+  return o;
+}
+function fromMap(p, m) {
+  const items = Object.entries(m || {}).map(([k, s]) => { try { return [decK(k), JSON.parse(s)]; } catch (e) { return null; } }).filter(Boolean);
+  if (p === 'shopExtra') return items.map(x => x[1]).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  return Object.fromEntries(items);
+}
 const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays'];
 const KEY = 'fitplan_household';
 let MID = localStorage.getItem('fitplan_member');
 if (!MID) { MID = 'm' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join(''); localStorage.setItem('fitplan_member', MID); }
 
-const state = { db: null, api: null, hid: localStorage.getItem(KEY), status: 'off', last: { parts: {}, meals: {}, bought: {} }, lastMe: '', members: {}, timer: null, unsub: null, error: '' };
+const state = { db: null, api: null, hid: localStorage.getItem(KEY), status: 'off', last: { parts: {}, meals: {}, bought: {}, maps: {} }, lastMe: '', members: {}, timer: null, unsub: null, error: '' };
 
 function setStatus(s, err = '') { state.status = s; state.error = err; window.FP && window.FP.onSyncStatus(); }
 
@@ -21,6 +35,10 @@ async function init() {
     const [{ initializeApp }, auth, db] = await Promise.all([
       import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-database.js')]);
     const app = initializeApp(FIREBASE_CONFIG);
+    // App Check: nur die echte Leo-App darf auf die Datenbank zugreifen (sobald ein Schlüssel eingetragen ist)
+    if (typeof FIREBASE_APPCHECK_KEY !== 'undefined' && FIREBASE_APPCHECK_KEY) {
+      try { const ac = await import(SDK + 'firebase-app-check.js'); ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(FIREBASE_APPCHECK_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) { /* App Check nicht verfügbar */ }
+    }
     await auth.signInAnonymously(auth.getAuth(app));
     state.db = db.getDatabase(app); state.api = db;
     if (personal.pid) connectMe();
@@ -36,7 +54,8 @@ function split(S) {
   const parts = {}; for (const k of PARTS) parts[k] = JSON.stringify(S[k] ?? null);
   const meals = {}; for (const wk in S.meals) meals[wk] = JSON.stringify(S.meals[wk]);
   const bought = {}; for (const p in S.bought) { bought[p] = {}; for (const k in S.bought[p]) bought[p][k] = Number(S.bought[p][k]) || 0; }
-  return { parts, meals, bought };
+  const maps = {}; for (const p of MAPS) maps[p] = toMap(p, S[p]);
+  return { parts, meals, bought, maps };
 }
 
 // Nur Geändertes hochladen
@@ -47,6 +66,9 @@ async function push() {
   for (const wk in cur.meals) if (cur.meals[wk] !== state.last.meals[wk]) upd[`meals/${wk}`] = cur.meals[wk];
   for (const p in cur.bought) for (const k in cur.bought[p]) if (cur.bought[p][k] !== (state.last.bought[p] || {})[k]) upd[`bought/${p}/${k}`] = cur.bought[p][k];
   for (const p in state.last.bought) if (!cur.bought[p]) upd[`bought/${p}`] = null;
+  for (const p of MAPS) { const a = cur.maps[p], b = (state.last.maps || {})[p] || {};
+    for (const k in a) if (a[k] !== b[k]) upd[`maps/${p}/${k}`] = a[k];
+    for (const k in b) if (!(k in a)) upd[`maps/${p}/${k}`] = null; }
   const me = window.FP.getMember ? JSON.stringify(window.FP.getMember()) : 'null';
   // Eintrag pro Person (bei verbundenen eigenen Geräten: persönlicher Code statt Geräte-ID, damit niemand doppelt zählt)
   if (state.lastMk && state.lastMk !== MK()) { upd[`members/${state.lastMk}`] = null; state.lastMe = ''; }
@@ -63,7 +85,7 @@ const schedulePush = () => { push(); pushMe(); };
 /* ---------- Persönlicher Abgleich zwischen den EIGENEN Geräten (Handy ↔ PC) ----------
    Liegt unter households/<persönlicher Code>/me/<Teil> (gleiche Firebase-Regeln wie der Haushalt).
    Die anderen Haushaltsmitglieder kennen diesen Code nicht und sehen die Daten daher nicht. */
-const ME_PARTS = ['me', 'weights', 'workouts', 'acts', 'supps', 'suppLog', 'health', 'cycle'];
+const ME_PARTS = ['me', 'weights', 'workouts', 'acts', 'supps', 'suppLog', 'health', 'cycle', 'snacks', 'best'];
 const personal = { pid: localStorage.getItem('fitplan_personal'), status: 'off', last: {}, unsub: null };
 const MK = () => personal.pid || MID;
 const pref = p => state.api.ref(state.db, `households/${personal.pid}/me${p ? '/' + p : ''}`);
@@ -119,7 +141,7 @@ function connect() {
   state.unsub = state.api.onValue(ref(), snap => {
     const v = snap.val();
     if (!v) { // neuer, leerer Haushalt: eigenen Stand hochladen
-      state.last = { parts: {}, meals: {}, bought: {} }; state.lastMe = ''; state.members = {}; setStatus('live'); push(); return;
+      state.last = { parts: {}, meals: {}, bought: {}, maps: {} }; state.lastMe = ''; state.members = {}; setStatus('live'); push(); return;
     }
     const S = window.FP.getState(), next = { ...S };
     const parts = v.parts || {};
@@ -135,7 +157,13 @@ function connect() {
     state.lastMe = v.members && v.members[MK()] || ''; state.lastMk = MK();
     next.meals = {}; for (const wk in (v.meals || {})) { try { next.meals[wk] = JSON.parse(v.meals[wk]); } catch (e) { /* ignorieren */ } }
     next.bought = v.bought || {};
+    const maps = v.maps || {};
+    for (const p of MAPS) {
+      if (maps[p]) next[p] = fromMap(p, maps[p]);
+      else if (p in parts) { try { next[p] = JSON.parse(parts[p]); } catch (e) { /* ignorieren */ } } // Umstellung von älteren Versionen
+    }
     state.last = split(next);
+    for (const p of MAPS) if (!maps[p]) state.last.maps[p] = {}; // noch nicht einzeln gespeichert → gleich hochladen
     // Teile, die der Haushalt noch nicht kennt (z. B. hh nach der Umstellung), von diesem Gerät ergänzen
     for (const k of PARTS) if (!(k in parts)) delete state.last.parts[k];
     setStatus('live');
@@ -154,7 +182,7 @@ window.FPSync = {
   get status() { return state.status; }, get error() { return state.error; }, get code() { return state.hid; },
   get members() { return state.status === 'live' ? state.members : {}; }, get memberId() { return MK(); },
   onLocalSave: schedulePush,
-  async create() { state.hid = newCode(); localStorage.setItem(KEY, state.hid); state.last = { parts: {}, meals: {}, bought: {} }; state.lastMe = ''; connect(); },
+  async create() { state.hid = newCode(); localStorage.setItem(KEY, state.hid); state.last = { parts: {}, meals: {}, bought: {}, maps: {} }; state.lastMe = ''; connect(); },
   join(code) { state.hid = code; localStorage.setItem(KEY, code); state.lastMe = ''; connect(); },
   leave() {
     // Erst abmelden, dann den eigenen Eintrag entfernen – sonst würde der Listener ihn sofort wieder hochladen

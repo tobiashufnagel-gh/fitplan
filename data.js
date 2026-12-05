@@ -350,60 +350,202 @@ const WORKOUTS = {
   schwimmen: { n: 'Schwimmen / Aqua-Fitness', icon: '🏊', met: 5.8, min: [25, 35],
                desc: 'Das Wasser trägt dein Gewicht – schont Knie und Rücken. Ruhiges, gleichmäßiges Tempo.' },
   kraft:     { n: 'Ganzkörper-Kraft (zu Hause)', icon: '💪', met: 4.5, min: [25, 35],
-               desc: 'Muskeln erhalten beim Abnehmen und den Grundumsatz stabilisieren. Saubere Technik vor Tempo, 60–90 Sek. Pause zwischen den Sätzen.' },
+               desc: 'Ganzkörper-Kraft im Wechsel A/B/C (Beine & Drücken · Hüfte & Ziehen · Einbeinig & Arme) – so kommen nie zweimal hintereinander dieselben Übungen. Saubere Technik vor Tempo.' },
+  leo:       { n: 'Leo-Workout ohne Geräte', icon: '🐆', met: 5.0, min: [25, 30],
+               desc: 'Nur mit Körpergewicht, Stuhl, Tür und Handtuch – Themen im Wechsel (Po & Beine · Oberkörper · Bauch & Rumpf · Zirkel · Challenge). Jede Übung mit Anleitung, 3 Stufen.' },
   cardio:    { n: 'Cardio (Crosstrainer, Laufband, Joggen)', icon: '🏃', met: 7.0, min: [25, 35],
                desc: 'Gleichmäßiges Ausdauertraining in mittlerer Intensität (Puls ca. 60–75 % vom Maximum). Crosstrainer schont die Gelenke am meisten.' },
   hiit:      { n: 'HIIT (kurz & intensiv)', icon: '🔥', met: 8.0, min: [15, 20],
-               desc: 'Abwechselnd 30–40 Sek. kräftig und 20–30 Sek. Pause. Kurz, aber wirkungsvoll – gelenkschonende Varianten ohne Springen möglich. Nicht an zwei Tagen hintereinander.' },
+               desc: 'Kurz und intensiv mit dynamischen Ganzkörper-Übungen (Hampelmann, Bergsteiger, Boxen, Burpees …). Format wechselt wöchentlich: Zirkel, Tabata, Pyramide. Nicht an zwei Tagen hintereinander.' },
   pilates:   { n: 'Pilates / Core',         icon: '🤸', met: 3.0, min: [20, 30],
-               desc: 'Ruhige, kontrollierte Übungen für Rumpf, Rücken und Haltung. Langsam ausführen, bewusst atmen, Bauchnabel sanft nach innen ziehen.' },
+               desc: 'Klassisches Matten-Pilates in 3 wechselnden Abfolgen (Grundlagen · Rücken & Haltung · Core-Power). Langsam, kontrolliert, bewusst atmen.' },
   volleyball:{ n: 'Hallenvolleyball (Training)', icon: '🏐', met: 6.0, min: [90, 90], sport: true,
                desc: 'Vereins- oder Hobbytraining in der Halle. Vorher gut aufwärmen (Schultern, Knie, Sprunggelenke), viel trinken.' },
   beach:     { n: 'Beachvolleyball',        icon: '🏖️', met: 8.0, min: [90, 90], sport: true,
                desc: 'Laufen und Springen im Sand ist besonders anstrengend – an Sonnenschutz und ausreichend Wasser denken.' },
-  mobil:     { n: 'Mobilität & Dehnen',     icon: '🧘', met: 2.5, min: [15, 20],
-               desc: 'Lockere Mobilisation für Hüfte, Schultern und Rücken. Ideal an Ruhetagen.' },
+  athletik:  { n: 'Athletik & Prävention (Volleyball)', icon: '🦘', met: 5.0, min: [25, 30],
+               desc: 'Sprungkraft, sicheres Landen, seitliche Beinarbeit sowie Knie- und Schulterschutz – die perfekte Ergänzung zum Volleyball. Nicht am Tag direkt vor einem Spiel.' },
+  mobil:     { n: 'Mobilität & Yoga',       icon: '🧘', met: 2.5, min: [15, 20],
+               desc: 'Geführte, ruhige Abfolge für Hüfte, Rücken und Schultern – aktive Erholung an einem Ruhetag oder nach dem Volleyball.' },
   ruhe:      { n: 'Ruhetag',                icon: '😌', met: 0,   min: [0, 0],
                desc: 'Erholung ist Teil des Trainings. Trotzdem in Bewegung bleiben: Ziel 6.000–8.000 Schritte.' },
 };
 
-// Kraftübungen: [Einsteiger-Variante, Fortgeschrittenen-Variante, Wdh. Einsteiger, Wdh. Fortgeschritten,
-//   { a: [Animation Einsteiger, Animation Fortgeschritten], hold: Halteübung?, cues: Technik-Tipps, q: Video-Suchbegriff }]
-const EXERCISES = [
-  ['Kniebeuge auf einen Stuhl (hinsetzen & aufstehen)', 'Kniebeugen frei', '10–12', '12–15',
-    { a: ['squatChair', 'squat'], cues: ['Füße hüftbreit, Gewicht auf den Fersen', 'Po nach hinten schieben, als ob du dich setzt', 'Knie zeigen in Richtung Zehen'], q: 'Kniebeuge Stuhl Anfänger' }],
-  ['Liegestütz an der Wand/Tischkante', 'Liegestütz auf den Knien', '8–10', '10–12',
-    { a: ['pushWall', 'pushKnee'], cues: ['Hände etwas breiter als die Schultern', 'Körper bleibt gerade wie ein Brett', 'Langsam runter, kräftig wegdrücken'], q: 'Wandliegestütz Anfänger' }],
-  ['Glute Bridge (Becken heben, Rückenlage)', 'Glute Bridge mit 2 Sek. halten', '12–15', '15',
-    { a: ['bridge', 'bridge'], cues: ['Füße nah am Po aufstellen', 'Becken anheben, bis Knie–Hüfte–Schulter eine Linie bilden', 'Oben den Po anspannen'], q: 'Glute Bridge Anleitung' }],
-  ['Rudern mit Wasserflaschen oder Band', 'Rudern mit Rucksack/Kurzhanteln', '12', '12–15',
-    { a: ['row', 'row'], cues: ['Oberkörper nach vorn neigen, Rücken gerade', 'Ellbogen eng am Körper nach hinten ziehen', 'Schulterblätter zusammenführen'], q: 'Rudern Wasserflaschen vorgebeugt' }],
-  ['Ausfallschritt mit Stuhl als Halt', 'Ausfallschritte im Wechsel', '6–8 je Seite', '10 je Seite',
-    { a: ['lungeChair', 'lunge'], cues: ['Großer Schritt, Oberkörper aufrecht', 'Hinteres Knie Richtung Boden senken', 'Vorderes Knie bleibt über dem Fuß'], q: 'Ausfallschritt Anfänger Stuhl' }],
-  ['Unterarmstütz auf den Knien', 'Unterarmstütz (Plank)', '20 Sek.', '40 Sek.',
-    { a: ['plankKnee', 'plank'], hold: true, cues: ['Ellbogen unter den Schultern', 'Bauch und Po anspannen, kein Hohlkreuz', 'Ruhig weiteratmen'], q: 'Unterarmstütz Knie Anfänger' }],
-  ['Bird-Dog (Vierfüßlerstand)', 'Bird-Dog mit 3 Sek. halten', '8 je Seite', '10 je Seite',
-    { a: ['birddog', 'birddog'], cues: ['Hände unter den Schultern, Knie unter der Hüfte', 'Gegenüberliegenden Arm und Bein lang strecken', 'Rücken bleibt flach wie ein Tisch'], q: 'Bird Dog Übung' }],
+/*
+ * Krafttraining: 3 abwechselnde Ganzkörper-Einheiten (A/B/C) nach Bewegungsmustern –
+ * A: Kniebeuge + Drücken · B: Hüftbeuge + Ziehen/Schultern · C: einbeinig + Arme/Rumpf.
+ * So wird jede Muskelgruppe 2–3× pro Woche trainiert, aber nie mit denselben Übungen hintereinander.
+ * Übung: [Einsteiger-Variante, Fortgeschritten, Wdh. Einsteiger, Wdh. Fortgeschritten,
+ *   { a: [Animation E, Animation F], hold: Halteübung, hs: [Sek. E, Sek. F], cues: Technik-Tipps, q: Video-Suchbegriff }]
+ */
+const KRAFT = [
+  { n: 'Kraft A · Beine & Drücken', d: 'Kniebeuge, Drücken, Rudern, Rumpf', ex: [
+    ['Kniebeuge auf einen Stuhl', 'Kniebeugen frei (3 Sek. runter)', '10–12', '12–15',
+      { a: ['squatChair', 'squat'], cues: ['Füße hüftbreit, Gewicht auf den Fersen', 'Po nach hinten schieben, als ob du dich setzt', 'Knie zeigen in Richtung Zehen'], q: 'Kniebeuge richtig ausführen' }],
+    ['Liegestütz an der Wand/Tischkante', 'Liegestütz auf den Knien', '8–10', '10–12',
+      { a: ['pushWall', 'pushKnee'], cues: ['Hände etwas breiter als die Schultern', 'Körper bleibt gerade wie ein Brett', 'Langsam runter, kräftig wegdrücken'], q: 'Liegestütz Anfänger Knie' }],
+    ['Rudern vorgebeugt mit Wasserflaschen', 'Rudern vorgebeugt mit Kurzhanteln/Rucksack', '12', '12–15',
+      { a: ['row', 'row'], cues: ['Oberkörper nach vorn neigen, Rücken gerade', 'Ellbogen eng am Körper nach hinten ziehen', 'Schulterblätter zusammenführen'], q: 'Rudern vorgebeugt Kurzhantel' }],
+    ['Glute Bridge (Becken heben)', 'Glute Bridge mit 2 Sek. halten', '12–15', '15',
+      { a: ['bridge', 'bridge'], cues: ['Füße nah am Po aufstellen', 'Becken heben, bis Knie–Hüfte–Schulter eine Linie bilden', 'Oben den Po fest anspannen'], q: 'Glute Bridge Anleitung' }],
+    ['Wadenheben beidbeinig', 'Wadenheben einbeinig (an der Wand halten)', '15', '12 je Seite',
+      { a: ['calf', 'calf'], cues: ['Langsam ganz hoch auf die Zehenballen', 'Oben 1 Sek. halten', 'Kontrolliert absenken'], q: 'Wadenheben richtig' }],
+    ['Dead Bug (Beine angewinkelt)', 'Dead Bug (Bein lang strecken)', '6 je Seite', '10 je Seite',
+      { a: ['deadbug', 'deadbug'], cues: ['Unterer Rücken bleibt am Boden', 'Gegenüberliegenden Arm und Bein langsam strecken', 'Ausatmen beim Strecken'], q: 'Dead Bug Übung' }],
+    ['Unterarmstütz auf den Knien', 'Unterarmstütz (Plank)', '20 Sek.', '40 Sek.',
+      { a: ['plankKnee', 'plank'], hold: true, hs: [20, 40], cues: ['Ellbogen unter den Schultern', 'Bauch und Po anspannen, kein Hohlkreuz', 'Ruhig weiteratmen'], q: 'Unterarmstütz Plank richtig' }],
+  ] },
+  { n: 'Kraft B · Hüfte & Ziehen', d: 'Hüftbeuge, Ausfallschritt, Schultern, Rückenstrecker', ex: [
+    ['Hüftbeuge mit Wasserflaschen', 'Rumänisches Kreuzheben (Kurzhanteln)', '10–12', '10–12',
+      { a: ['hinge', 'hinge'], cues: ['Knie leicht gebeugt, Rücken bleibt lang', 'Po weit nach hinten schieben, Gewichte nah an den Beinen', 'Oben Po anspannen, nicht ins Hohlkreuz'], q: 'Rumänisches Kreuzheben Kurzhantel' }],
+    ['Ausfallschritt rückwärts mit Stuhl als Halt', 'Ausfallschritt rückwärts im Wechsel', '6–8 je Seite', '10 je Seite',
+      { a: ['lungeChair', 'lunge'], cues: ['Großer Schritt nach hinten, Oberkörper aufrecht', 'Hinteres Knie Richtung Boden senken', 'Über die vordere Ferse hochdrücken'], q: 'Ausfallschritt rückwärts' }],
+    ['Schulterdrücken mit Wasserflaschen', 'Schulterdrücken stehend (Kurzhanteln)', '10', '10–12',
+      { a: ['press', 'press'], cues: ['Bauch fest, kein Hohlkreuz', 'Gewichte auf Schulterhöhe starten', 'Gerade nach oben drücken, langsam ablassen'], q: 'Schulterdrücken Kurzhantel stehend' }],
+    ['Trizeps-Kickback vorgebeugt', 'Trizeps-Dips am Stuhl', '10–12', '8–12',
+      { a: ['kickback', 'dip'], cues: ['Oberarm bleibt ruhig', 'Nur der Unterarm bewegt sich', 'Oben kurz den Trizeps anspannen'], q: 'Trizeps Dips Stuhl' }],
+    ['Superman (Arme & Beine im Wechsel)', 'Superman beidseitig mit 2 Sek. halten', '8', '10',
+      { a: ['superman', 'superman'], cues: ['Blick zum Boden, Nacken lang', 'Arme und Beine nur leicht anheben', 'Po anspannen'], q: 'Superman Übung Rücken' }],
+    ['Seitstütz auf den Knien', 'Seitstütz (Side Plank)', '15 Sek. je Seite', '30 Sek. je Seite',
+      { a: ['sideplank', 'sideplank'], hold: true, hs: [30, 60], cues: ['Ellbogen unter der Schulter', 'Hüfte hoch – Körper eine Linie', 'Nach der Hälfte die Seite wechseln'], q: 'Seitstütz Anfänger' }],
+  ] },
+  { n: 'Kraft C · Einbeinig & Arme', d: 'Step-ups, einbeinige Brücke, Wandsitzen, Arme, Bauch', ex: [
+    ['Step-ups auf eine Stufe (mit Halt)', 'Step-ups mit Gewicht', '8 je Seite', '10 je Seite',
+      { a: ['stepup', 'stepup'], cues: ['Ganzen Fuß auf die Stufe setzen', 'Über das vordere Bein hochdrücken, nicht abstoßen', 'Langsam wieder runter'], q: 'Step ups Übung' }],
+    ['Glute Bridge (beidbeinig)', 'Einbeinige Glute Bridge', '12', '8–10 je Seite',
+      { a: ['bridge', 'bridge1'], cues: ['Becken bleibt waagerecht', 'Über die Ferse hochdrücken', 'Oben 1 Sek. halten'], q: 'einbeinige Glute Bridge' }],
+    ['Wandsitzen (Oberschenkel schräg)', 'Wandsitzen (Knie 90°)', '20 Sek.', '45 Sek.',
+      { a: ['wallsit', 'wallsit'], hold: true, hs: [20, 45], cues: ['Rücken flach an der Wand', 'Knie über den Fersen', 'Ruhig weiteratmen'], q: 'Wandsitzen richtig' }],
+    ['Bizeps-Curls mit Wasserflaschen', 'Bizeps-Curls mit Kurzhanteln', '12', '12–15',
+      { a: ['curl', 'curl'], cues: ['Ellbogen bleiben am Körper', 'Nicht mit Schwung arbeiten', 'Langsam ablassen'], q: 'Bizeps Curls Kurzhantel' }],
+    ['Frontheben mit leichten Flaschen', 'Frontheben mit Kurzhanteln', '10', '12',
+      { a: ['raise', 'raise'], cues: ['Arme fast gestreckt bis Schulterhöhe', 'Schultern unten lassen', 'Kontrolliert senken'], q: 'Frontheben Kurzhantel' }],
+    ['Bird-Dog (Vierfüßlerstand)', 'Bird-Dog mit 3 Sek. halten', '8 je Seite', '10 je Seite',
+      { a: ['birddog', 'birddog'], cues: ['Hände unter den Schultern, Knie unter der Hüfte', 'Gegenüberliegenden Arm und Bein lang strecken', 'Rücken flach wie ein Tisch'], q: 'Bird Dog Übung' }],
+    ['Crunch (kleine Bewegung)', 'Crunch mit 2 Sek. oben halten', '10–12', '15',
+      { a: ['crunch', 'crunch'], cues: ['Hände locker am Hinterkopf, nicht ziehen', 'Schulterblätter nur leicht abheben', 'Ausatmen beim Hochkommen'], q: 'Crunch richtig' }],
+  ] },
+];
+const EXERCISES = KRAFT[0].ex; // ältere Verweise
+
+/*
+ * Athletik für Volleyball: Sprungkraft, sicheres Landen, Knie- und Schulter-Prävention
+ * (angelehnt an Verletzungsprophylaxe-Programme wie FIFA 11+ / VolleyVeilig).
+ */
+const ATHLETIK = [
+  { n: 'Athletik A · Sprungkraft & Landen', d: 'Landen, Sprünge, seitliche Beinarbeit, Balance', ex: [
+    ['Landen üben: aus dem Zehenstand in die Hocke', 'Niedersprung von kleiner Stufe, weich landen', '6', '8',
+      { a: ['landing', 'landing'], cues: ['Leise landen – über die Fußballen abrollen', 'Knie zeigen nach vorn, nicht nach innen', 'Landeposition 2 Sek. halten'], q: 'Landing Technik Volleyball' }],
+    ['Kniebeuge mit Fersenheben', 'Gegenbewegungssprünge (Counter Movement Jump)', '8', '6–8',
+      { a: ['squat', 'jumpsquat'], cues: ['Schnell ausholen, Arme schwingen mit', 'Explosiv strecken', 'Weich landen, sofort stabil'], q: 'Counter Movement Jump' }],
+    ['Seitwärts-Schritte tief (Shuffle)', 'Skater-Sprünge seitlich', '10 je Seite', '8 je Seite',
+      { a: ['skater', 'skater'], cues: ['Tief bleiben wie in der Abwehr', 'Knie stabil über dem Fuß', 'Kurz halten nach jeder Landung'], q: 'Skater Jumps' }],
+    ['Einbeinstand mit Vorbeugen (Halt an der Wand)', 'Einbeiniges Kreuzheben', '6 je Seite', '8 je Seite',
+      { a: ['sldl', 'sldl'], cues: ['Hüfte bleibt waagerecht', 'Rücken und hinteres Bein eine Linie', 'Langsam, Balance halten'], q: 'Einbeiniges Kreuzheben' }],
+    ['Wadenheben beidbeinig', 'Wadenheben einbeinig, langsam', '15', '12 je Seite',
+      { a: ['calf', 'calf'], cues: ['Ganz hoch auf die Zehenballen', 'Langsam absenken – stärkt Achillessehne & Sprunggelenk'], q: 'Wadenheben einbeinig' }],
+    ['Schulter-Außenrotation in Seitlage (ohne Gewicht)', 'Schulter-Außenrotation in Seitlage (0,5–1 kg)', '12 je Seite', '15 je Seite',
+      { a: ['extrot', 'extrot'], cues: ['Ellbogen bleibt an der Hüfte', 'Unterarm langsam nach oben drehen', 'Schützt die Schulter beim Angriff und Aufschlag'], q: 'Außenrotation Seitlage Schulter' }],
+    ['Seitstütz auf den Knien', 'Seitstütz mit Beinheben', '15 Sek. je Seite', '25 Sek. je Seite',
+      { a: ['sideplank', 'sideplank'], hold: true, hs: [30, 50], cues: ['Hüfte hoch', 'Nach der Hälfte Seite wechseln'], q: 'Copenhagen Seitstütz' }],
+  ] },
+  { n: 'Athletik B · Knie & Schulter schützen', d: 'Oberschenkel-Rückseite, Schulterblatt, Kniekontrolle', ex: [
+    ['Ausfallschritt rückwärts, langsam', 'Ausfallschritt mit Knieheben (Absprung-Vorbereitung)', '6 je Seite', '8 je Seite',
+      { a: ['lunge', 'lunge'], cues: ['Vorderes Knie bleibt über dem Fuß', 'Oberkörper aufrecht'], q: 'Ausfallschritt Knie hoch' }],
+    ['Nordic Hamstring – nur leicht nach vorn', 'Nordic Hamstring – langsam absenken, mit Händen abfangen', '4', '5–6',
+      { a: ['nordic', 'nordic'], cues: ['Füße fixieren (Sofa oder Partner)', 'Hüfte gestreckt lassen', 'So langsam wie möglich nach vorn'], q: 'Nordic Hamstring Curl Anfänger' }],
+    ['Y-Heben in Bauchlage', 'Y-Heben mit 2 Sek. halten', '10', '12',
+      { a: ['ytw', 'ytw'], cues: ['Daumen zeigen nach oben', 'Schulterblätter nach hinten-unten ziehen', 'Nacken lang'], q: 'Y Raise Bauchlage' }],
+    ['Step-down langsam (kleine Stufe)', 'Step-down von höherer Stufe', '6 je Seite', '8 je Seite',
+      { a: ['stepup', 'stepup'], cues: ['Langsam runter – 3 Sek.', 'Knie nicht nach innen fallen lassen'], q: 'Step down Übung Knie' }],
+    ['Blocksprung-Imitation (Arme hoch, ohne Sprung)', 'Blocksprünge mit Armen hoch', '8', '8',
+      { a: ['landing', 'jumpsquat'], cues: ['Arme gehen gerade nach oben', 'Weich und beidbeinig landen'], q: 'Volleyball Blocksprung Technik' }],
+    ['Dead Bug (Beine angewinkelt)', 'Dead Bug (Bein lang strecken)', '6 je Seite', '10 je Seite',
+      { a: ['deadbug', 'deadbug'], cues: ['Unterer Rücken bleibt am Boden', 'Langsam und kontrolliert'], q: 'Dead Bug Übung' }],
+  ] },
+];
+const ATH_WARMUP = [
+  ['Lockeres Skipping auf der Stelle', 90, 'march', 'Knie locker anheben, Arme mitschwingen'],
+  ['Hampelmann ohne Sprung', 60, 'jack', 'Arme über den Kopf, Fuß seitlich tippen'],
+  ['Seitliche Schritte', 60, 'skater', 'Locker hin und her, Knie leicht gebeugt'],
+  ['Armkreisen groß', 45, 'arms', 'Vorwärts und rückwärts – Schultern warm machen'],
 ];
 
-// HIIT-Übungen (gelenkschonend, ohne Springen) [Name, Animation, Tipps]
+// HIIT: dynamische Ganzkörper-Übungen (bewusst andere als beim Krafttraining) [Einsteiger, Fortgeschritten, Animation, Tipps]
 const HIIT_EX = [
-  ['Kniehebelauf auf der Stelle', 'march', ['Knie zügig bis Hüfthöhe', 'Arme aktiv mitnehmen']],
-  ['Schnelle Kniebeugen', 'squat', ['Po nach hinten, Brust aufrecht', 'Tempo hoch, Technik sauber']],
-  ['Liegestütz (Wand oder Knie)', 'pushWall', ['Körper gerade wie ein Brett', 'Kräftig wegdrücken']],
-  ['Ausfallschritte im Wechsel', 'lunge', ['Großer Schritt, Knie über dem Fuß', 'Oberkörper aufrecht']],
-  ['Hampelmann ohne Sprung (seitlich tippen)', 'arms', ['Arme über den Kopf, Fuß seitlich tippen', 'Locker und schnell']],
-  ['Unterarmstütz (Knie oder Zehen)', 'plankKnee', ['Bauch fest, Po nicht zu hoch', 'Ruhig weiteratmen']],
+  ['Hampelmann ohne Sprung (Step-Jack)', 'Hampelmann', 'jack', ['Arme ganz über den Kopf', 'Locker und schnell']],
+  ['Bergsteiger langsam', 'Mountain Climbers', 'climber', ['Hände unter den Schultern', 'Knie zügig Richtung Brust', 'Po bleibt unten']],
+  ['Seitliche Skater-Schritte', 'Skater-Sprünge', 'skater', ['Von einem Bein aufs andere', 'Tief bleiben, Arme schwingen mit']],
+  ['Boxen (schnelle Geraden)', 'Boxen mit Ausfallschritt', 'punch', ['Fäuste vor dem Gesicht', 'Schnell schlagen, aus der Hüfte drehen']],
+  ['Burpee ohne Sprung (Schritt zurück)', 'Burpee mit Sprung', 'burpee', ['Hände auf den Boden, Beine zurück', 'Rücken gerade im Brett']],
+  ['Kniebeuge mit Armschwung', 'Sprung-Kniebeugen', 'jumpsquat', ['Tief gehen, explosiv hoch', 'Weich landen']],
+  ['Anfersen', 'Anfersen schnell', 'buttkick', ['Fersen Richtung Po', 'Auf den Fußballen bleiben']],
+  ['Skipping (Knie hoch) im Gehtempo', 'Skipping schnell (High Knees)', 'march', ['Knie bis Hüfthöhe', 'Arme aktiv mitnehmen']],
+  ['Kniebeuge mit Drücken (Flaschen)', 'Thruster mit Kurzhanteln', 'thruster', ['Aus der Hocke in einer Bewegung nach oben drücken', 'Bauch fest']],
 ];
-// Pilates-Übungen [Name, Sekunden, Animation, Tipps]
-const PILATES_EX = [
-  ['Atmung & Becken-Kippen in Rückenlage', 60, 'bridge', ['Einatmen in die Flanken', 'Ausatmen: Bauchnabel sanft Richtung Wirbelsäule']],
-  ['Schulterbrücke langsam Wirbel für Wirbel', 60, 'bridge', ['Becken langsam hochrollen', 'Oben kurz halten, langsam abrollen']],
-  ['Bird-Dog (Vierfüßlerstand)', 60, 'birddog', ['Arm und gegenüberliegendes Bein lang', 'Rücken bleibt ruhig wie ein Tisch']],
-  ['Unterarmstütz auf den Knien', 40, 'plankKnee', ['Bauch und Po fest', 'Kein Hohlkreuz']],
-  ['Seitlicher Beinlift (Seitenlage)', 60, 'lunge', ['Oberes Bein langsam heben und senken', 'Hüften übereinander']],
-  ['Hundred (Knie angewinkelt)', 45, 'plankKnee', ['Kopf leicht anheben, Arme pumpen', '5 Takte ein-, 5 Takte ausatmen']],
-  ['Katze-Kuh & Dehnen', 60, 'arms', ['Rücken rund und lang im Atemrhythmus', 'Zum Schluss locker ausschütteln']],
+// HIIT-Formate wechseln wöchentlich
+const HIIT_FMT = [
+  { n: 'Zirkel 40/20', d: 'Jede Übung 40 Sek. Vollgas, 20 Sek. Pause (Einsteiger 30/30).' },
+  { n: 'Tabata', d: 'Blöcke aus 8 × (20 Sek. Belastung / 10 Sek. Pause) mit 2 Übungen im Wechsel, 1 Min. Pause zwischen den Blöcken (Einsteiger 20/20).' },
+  { n: 'Pyramide', d: 'Belastung steigt und fällt: 20 – 30 – 45 – 30 – 20 Sek., Pause jeweils halb so lang.' },
+];
+
+// Pilates (klassisches Matten-Repertoire) [Einsteiger, Sekunden, Animation, Tipps, Fortgeschritten, Animation F]
+const PILATES = [
+  { n: 'Pilates 1 · Grundlagen', d: 'Atmung, Hundred, Beinarbeit, Schulterbrücke', ex: [
+    ['Atmung & Becken-Kippen in Rückenlage', 60, 'bridge', ['Einatmen in die Flanken', 'Ausatmen: Bauchnabel sanft Richtung Wirbelsäule']],
+    ['Hundred (Knie angewinkelt)', 50, 'hundred', ['Kopf und Schultern leicht anheben, Arme pumpen', '5 Takte ein-, 5 Takte ausatmen'], 'Hundred (Beine schräg gestreckt)', 'hundredF'],
+    ['Single Leg Stretch', 45, 'sls', ['Ein Knie zur Brust, anderes Bein lang', 'Im Wechsel, Rumpf bleibt ruhig']],
+    ['Beinkreise', 60, 'legcircle', ['Ein Bein zur Decke, kleine Kreise', 'Becken bleibt ganz ruhig', 'Nach der Hälfte Seite und Richtung wechseln']],
+    ['Schulterbrücke Wirbel für Wirbel', 60, 'bridge', ['Becken langsam hochrollen', 'Oben kurz halten, langsam abrollen']],
+    ['Swimming (Bauchlage)', 40, 'superman', ['Arme und Beine leicht abheben', 'Im Wechsel kleine schnelle Bewegungen']],
+    ['Spine Stretch Forward (Sitz)', 45, 'spinestretch', ['Aufrecht sitzen, Beine lang', 'Wirbel für Wirbel nach vorn rollen']],
+    ['Kindhaltung', 45, 'child', ['Po zu den Fersen, Arme lang', 'Ruhig in den Rücken atmen']],
+  ] },
+  { n: 'Pilates 2 · Rücken & Haltung', d: 'Wirbelsäule mobilisieren, Rückenstrecker, Hüfte seitlich', ex: [
+    ['Katze-Kuh', 60, 'catcow', ['Rücken rund und lang im Atemrhythmus', 'Bewegung beginnt im Becken']],
+    ['Swan (Oberkörper heben)', 45, 'swan', ['Hände neben den Schultern', 'Brust langsam heben, Blick nach vorn-unten']],
+    ['Seitlicher Beinlift (Seitenlage)', 60, 'sidelift', ['Oberes Bein langsam heben und senken', 'Hüften übereinander', 'Nach der Hälfte Seite wechseln']],
+    ['Clam (Muschel)', 60, 'clam', ['Fersen zusammen, oberes Knie öffnen', 'Becken nicht nach hinten kippen']],
+    ['Offenes Buch (Brustwirbel drehen)', 60, 'openbook', ['Oberen Arm wie eine Buchseite öffnen', 'Blick folgt der Hand', 'Nach der Hälfte Seite wechseln']],
+    ['Bird-Dog langsam', 60, 'birddog', ['Arm und gegenüberliegendes Bein lang', 'Rücken ruhig wie ein Tisch']],
+    ['Roll-Down (halb, mit Händen an den Knien)', 45, 'rollup', ['Langsam nach hinten abrollen', 'Bauch hält, wieder hochrollen'], 'Roll-Up', 'rollup'],
+    ['Kindhaltung', 45, 'child', ['Ruhig atmen, Rücken lang werden lassen']],
+  ] },
+  { n: 'Pilates 3 · Core-Power', d: 'Roll-Up, Criss-Cross, Teaser, Rolling, Stütz', ex: [
+    ['Roll-Down (halb)', 45, 'rollup', ['Wirbel für Wirbel', 'Arme nach vorn'], 'Roll-Up', 'rollup'],
+    ['Criss-Cross (langsam)', 45, 'crisscross', ['Ellbogen weit, Schulter Richtung gegenüberliegendes Knie', 'Becken bleibt ruhig']],
+    ['Teaser vorbereitend (Füße am Boden)', 40, 'teaser', ['Aus der Rückenlage in den V-Sitz rollen', 'Lang werden, nicht runden'], 'Teaser (Beine gestreckt)', 'teaser'],
+    ['Rolling like a Ball', 40, 'rolling', ['Kugelig machen, Füße heben', 'Nach hinten rollen und zurück balancieren']],
+    ['Seitstütz auf den Knien', 40, 'sideplank', ['Hüfte hoch', 'Nach der Hälfte Seite wechseln'], 'Seitstütz', 'sideplank'],
+    ['Leg Pull Front (Stütz auf Knien)', 40, 'plankKnee', ['Bauch fest, Körper lang'], 'Leg Pull Front (Stütz)', 'plank'],
+    ['Single Leg Stretch', 45, 'sls', ['Im Wechsel, Rumpf ruhig']],
+    ['Spine Stretch Forward', 45, 'spinestretch', ['Lang nach vorn, ausatmen']],
+  ] },
+];
+const PILATES_EX = PILATES[0].ex.map(e => [e[0], e[1], e[2], e[3]]); // ältere Verweise
+
+// Mobilität & Yoga – ruhige, geführte Abfolgen (aktive Erholung) [Name, Sekunden, Animation, Tipps]
+const MOBIL = [
+  { n: 'Mobilität 1 · Hüfte & Rücken', d: 'Ideal nach Volleyball oder Krafttraining', ex: [
+    ['Katze-Kuh', 60, 'catcow', ['Im Atemrhythmus rund und lang werden']],
+    ['Weltbeste Dehnung', 60, 'worldstretch', ['Ausfallschritt, Hand innen am Boden', 'Anderen Arm zur Decke drehen', 'Nach der Hälfte Seite wechseln']],
+    ['Hüftbeuger-Dehnung kniend', 60, 'kneelunge', ['Po anspannen, Hüfte nach vorn schieben', 'Nach der Hälfte Seite wechseln']],
+    ['Herabschauender Hund ↔ Brett', 60, 'downdog', ['Fersen Richtung Boden', 'Langsam zwischen Hund und Brett wechseln']],
+    ['Offenes Buch', 60, 'openbook', ['Arm öffnen, Blick folgt der Hand', 'Nach der Hälfte Seite wechseln']],
+    ['Beinkreise & Oberschenkel-Rückseite', 60, 'legcircle', ['Bein zur Decke, Knie leicht gebeugt', 'Nach der Hälfte Seite wechseln']],
+    ['Kindhaltung', 60, 'child', ['Ruhig in den Rücken atmen']],
+  ] },
+  { n: 'Mobilität 2 · Yoga-Flow', d: 'Fließende Abfolge für Beweglichkeit und Ruhe', ex: [
+    ['Vorbeuge & langsam aufrollen', 45, 'fold', ['Knie weich, Kopf hängen lassen', 'Wirbel für Wirbel aufrollen']],
+    ['Krieger II', 60, 'warrior', ['Vorderes Knie über dem Fußgelenk', 'Arme lang, Blick über die vordere Hand', 'Nach der Hälfte Seite wechseln']],
+    ['Herabschauender Hund ↔ Brett', 60, 'downdog', ['Hände schulterbreit, Po hoch']],
+    ['Hüftbeuger-Dehnung kniend, Arme hoch', 60, 'kneelunge', ['Lang werden, Brust offen', 'Nach der Hälfte Seite wechseln']],
+    ['Weltbeste Dehnung', 60, 'worldstretch', ['Drehen aus der Brustwirbelsäule']],
+    ['Katze-Kuh', 45, 'catcow', ['Langsam im Atemrhythmus']],
+    ['Spine Stretch im Sitz', 45, 'spinestretch', ['Lang nach vorn, ausatmen']],
+    ['Kindhaltung', 60, 'child', ['Ankommen, ruhig atmen']],
+  ] },
 ];
 // Aufwärmen & Abschluss beim geführten Krafttraining [Name, Sekunden, Animation, Tipp]
 const WARMUP = [
@@ -415,3 +557,143 @@ const COOLDOWN = [
   ['Lockeres Gehen & Ausschütteln', 60, 'march', 'Puls kommt langsam runter'],
   ['Dehnen: Oberschenkel & Brust', 90, 'arms', 'Jede Dehnung ca. 20 Sek. halten, ruhig atmen'],
 ];
+
+/*
+ * Leo-Workout ohne Geräte – nur Körpergewicht und Haushaltsgegenstände (Stuhl, Tür, Handtuch, stabiler Tisch).
+ * Jede Übung gibt es in 3 Stufen: 0 = Einsteiger, 1 = Fortgeschritten, 2 = Profi.
+ * n: Namen je Stufe · a: Figur je Stufe · so: So geht's (Schritt für Schritt) · tip: Darauf achten · need: Hilfsmittel
+ */
+const LEO_LEVELS = ['Einsteiger', 'Fortgeschritten', 'Profi'];
+const LEO_EX = {
+  kniebeuge: { n: ['Kniebeuge mit Armen nach vorn', 'Kniebeuge mit Händen am Kopf', 'Kniebeuge mit Strecksprung'], a: ['squatZombie', 'squatHands', 'jumpsquat'],
+    so: ['Füße etwas mehr als hüftbreit, Zehen leicht nach außen.', 'Po nach hinten-unten schieben, als würdest du dich auf einen Stuhl setzen.', 'So tief, wie du mit geradem Rücken kommst – ideal: Oberschenkel waagerecht.', 'Über die Fersen kräftig zurück in den Stand drücken.'],
+    tip: ['Knie zeigen in Richtung Zehen, nicht nach innen', 'Brust bleibt aufrecht, Blick nach vorn', 'Profi: weich auf den Fußballen landen und direkt in die nächste Kniebeuge'], q: 'Kniebeuge richtig ausführen' },
+  ausfallR: { n: ['Ausfallschritt rückwärts mit Halt am Stuhl', 'Ausfallschritt rückwärts, Hände am Kopf', 'Ausfallschritt-Wechselsprung'], a: ['lungeChair', 'lungeHands', 'jumplunge'], side: true,
+    so: ['Aufrecht stehen, Hände am Stuhl bzw. locker am Hinterkopf.', 'Mit einem Bein einen großen Schritt nach hinten machen.', 'Hinteres Knie bis knapp über den Boden senken – beide Knie etwa im rechten Winkel.', 'Über die vordere Ferse zurück in den Stand drücken, dann Seite wechseln.'],
+    tip: ['Vorderes Knie bleibt über dem Fuß', 'Oberkörper aufrecht, Bauch fest', 'Profi: aus der tiefen Position abspringen, in der Luft die Beine wechseln, weich landen'], q: 'Ausfallschritt rückwärts' },
+  seitAusfall: { n: ['Seitlicher Ausfallschritt (klein)', 'Seitlicher Ausfallschritt (tief)', 'Seitlicher Ausfallschritt mit 2 Sek. Halten'], a: ['sidelunge', 'sidelunge', 'sidelunge'], side: true,
+    so: ['Breiter Stand, Hände vor der Brust.', 'Gewicht auf ein Bein verlagern, Knie beugen, Po nach hinten schieben.', 'Das andere Bein bleibt gestreckt, Fußsohle am Boden.', 'Zurück zur Mitte drücken und zur anderen Seite.'],
+    tip: ['Beide Füße zeigen nach vorn', 'Rücken lang – nicht rund machen', 'Spürst du die Innenseite des gestreckten Beins? Genau richtig'], q: 'seitlicher Ausfallschritt' },
+  kreuzheben1: { n: ['Einbeiniges Kreuzheben mit Hand an der Wand', 'Einbeiniges Kreuzheben, Arme in T-Position', 'Einbeiniges Kreuzheben mit Drehung'], a: ['sldl', 'sldl', 'sldl'], side: true,
+    so: ['Auf einem Bein stehen, Knie leicht gebeugt.', 'Oberkörper nach vorn kippen und das freie Bein gestreckt nach hinten heben – wie eine Waage.', 'So weit, bis Oberkörper und Bein fast waagerecht sind.', 'Mit dem Po wieder aufrichten. Seite wechseln.'],
+    tip: ['Hüfte bleibt waagerecht – nicht aufdrehen', 'Rücken und hinteres Bein bilden eine Linie', 'Profi: unten den Oberkörper zum Standbein hin drehen, Arme bleiben in T-Position'], q: 'einbeiniges Kreuzheben ohne Gewicht' },
+  bruecke: { n: ['Beckenheben (beidbeinig)', 'Beckenheben einbeinig', 'Beckenheben einbeinig mit 3 Sek. oben halten'], a: ['bridge', 'bridge1', 'bridge1'],
+    so: ['Rückenlage, Füße hüftbreit nah am Po aufstellen, Arme neben dem Körper.', 'Über die Fersen das Becken anheben, bis Knie, Hüfte und Schultern eine Linie bilden.', 'Oben den Po fest anspannen.', 'Langsam wieder absenken, Po berührt kurz den Boden.'],
+    tip: ['Kein Hohlkreuz – Bauch bleibt fest', 'Einbeinig: Becken nicht zur Seite kippen lassen'], q: 'Glute Bridge einbeinig' },
+  tuerziehen: { n: ['Türziehen (fast aufrecht)', 'Türziehen (Füße nah an der Tür)', 'Tischziehen mit gebeugten Beinen'], a: ['doorpull', 'doorpull', 'tablerow'],
+    need: 'Tür + Handtuch (Profi: stabiler Tisch)',
+    so: ['Handtuch um beide Türklinken einer offenen Tür legen, die Enden festhalten. Die Tür muss fest stehen – Türstopper oder Fuß davor.', 'Füße eng zusammen nahe an der Tür, Körper gestreckt nach hinten lehnen, Arme lang.', 'Brust zur Tür ziehen, Ellbogen eng am Körper, Schulterblätter zusammen.', 'Langsam zurück, bis die Arme wieder gestreckt sind.'],
+    soPro: ['Unter einen stabilen Esstisch legen, Brust unter der Tischkante.', 'Tischkante schulterbreit greifen, Knie gebeugt, Füße am Boden.', 'Körper gerade halten und die Brust zur Tischkante ziehen.', 'Langsam ablassen. Vorher prüfen, dass der Tisch nicht kippt!'],
+    tip: ['Je weiter du dich nach hinten lehnst, desto schwerer', 'Körper bleibt steif wie ein Brett – Po nicht hängen lassen', 'Erst an einer festen Tür testen, ob Klinke und Handtuch halten'], q: 'Türziehen Handtuch Übung' },
+  liegestuetz: { n: ['Liegestütz an der Wand oder Tischkante', 'Liegestütz auf den Knien', 'Liegestütz klassisch'], a: ['pushWall', 'pushKnee', 'push'],
+    so: ['Hände etwas breiter als schulterbreit aufsetzen.', 'Körper bildet von Kopf bis Knie bzw. Fuß eine gerade Linie.', 'Langsam die Brust zwischen die Hände senken, Ellbogen schräg nach hinten.', 'Kräftig wegdrücken, bis die Arme gestreckt sind.'],
+    tip: ['Po nicht hochstrecken und nicht durchhängen lassen', 'Ellbogen nicht seitlich wegklappen', 'Zu schwer? Hände höher aufstützen'], q: 'Liegestütz richtig Anfänger' },
+  schultern: { n: ['Y-Heben in Bauchlage', 'Hecht-Liegestütz, Füße am Boden, Hände auf Stuhl', 'Hecht-Liegestütz am Boden'], a: ['ytw', 'pike', 'pike'],
+    so: ['Stufe 1: Bauchlage, Arme schräg nach vorn wie ein Y, Daumen nach oben. Arme langsam anheben und senken.', 'Stufe 2/3: Hände aufsetzen, Po hoch – der Körper bildet ein umgedrehtes V.', 'Ellbogen beugen und den Kopf zwischen den Händen Richtung Boden senken.', 'Kräftig wieder hochdrücken – das trainiert die Schultern.'],
+    tip: ['Nacken lang, Blick zum Boden', 'Hecht: Hüfte bleibt oben, nicht in den normalen Liegestütz wechseln'], q: 'Pike Push up Anfänger' },
+  handtuchCurl: { n: ['Handtuch-Curl (leichter Widerstand)', 'Handtuch-Curl (kräftiger Widerstand)', 'Handtuch-Curl einarmig'], a: ['towelcurl', 'towelcurl', 'towelcurl'],
+    need: 'Handtuch',
+    so: ['Auf einem Bein stehen (oder sitzen), den anderen Fuß in die Mitte eines Handtuchs stellen.', 'Handtuch-Enden greifen, Ellbogen am Körper.', 'Arme beugen und mit dem Fuß dagegen drücken – der Fuß bestimmt den Widerstand.', 'Langsam wieder strecken, der Fuß bremst weiter.'],
+    tip: ['Ellbogen bleiben an der Seite', 'Langsam und gleichmäßig – 2 Sek. hoch, 2 Sek. runter'], q: 'Handtuch Bizeps Curl' },
+  dips: { n: ['Trizeps-Dips am Stuhl, Füße nah', 'Trizeps-Dips am Stuhl, Beine halb gestreckt', 'Trizeps-Dips am Stuhl, Beine gestreckt'], a: ['dip', 'dip', 'dip'],
+    need: 'stabiler Stuhl (an die Wand stellen)',
+    so: ['Mit dem Rücken vor einen stabilen Stuhl, Hände schulterbreit an die Sitzkante.', 'Po vor den Stuhl schieben, Arme gestreckt.', 'Ellbogen nach hinten beugen und den Po senken, bis die Oberarme etwa waagerecht sind.', 'Über die Handflächen wieder hochdrücken.'],
+    tip: ['Ellbogen zeigen nach hinten, nicht zur Seite', 'Schultern weg von den Ohren', 'Je weiter die Füße weg, desto schwerer'], q: 'Trizeps Dips Stuhl' },
+  schaukeln: { n: ['Schaukeln im Unterarmstütz auf den Knien', 'Schaukeln im Unterarmstütz', 'Schaukeln im Unterarmstütz mit Arm nach vorn'], a: ['plankrockK', 'plankrock', 'plankrock'],
+    so: ['Unterarmstütz: Ellbogen unter den Schultern, Körper gerade.', 'Den ganzen Körper über die Zehen bzw. Knie langsam nach vorn schieben …', '… und wieder nach hinten – wie eine kleine Schaukel.', 'Profi: zwischendurch abwechselnd einen Arm lang nach vorn strecken.'],
+    tip: ['Bauch und Po die ganze Zeit fest', 'Hüfte bleibt in Linie – nicht hochschieben', 'Kleine, kontrollierte Bewegung reicht'], q: 'Plank Rocks Übung' },
+  beinscheren: { n: ['Unterarmstütz auf den Knien, Bein strecken', 'Unterarmstütz, Bein abwechselnd heben', 'Unterarmstütz, Bein heben und seitlich absetzen'], a: ['plankKnee', 'plankleg', 'plankleg'], side: true,
+    so: ['In den Unterarmstütz gehen (Einsteiger: auf den Knien).', 'Ein Bein gestreckt anheben, ohne dass die Hüfte kippt.', 'Profi: das Bein zur Seite führen, kurz absetzen und zurück.', 'Bein ablegen, Seite wechseln.'],
+    tip: ['Becken bleibt waagerecht – stell dir ein Glas Wasser auf dem Rücken vor', 'Ruhig weiteratmen'], q: 'Plank Leg Lift' },
+  hueftheben: { n: ['Hüftheben im Seitstütz auf den Knien', 'Hüftheben im Seitstütz', 'Hüftheben im Seitstütz mit oberem Bein angehoben'], a: ['sideplank', 'sideplank', 'star'], side: true,
+    so: ['Seitlich auf den Unterarm stützen, Ellbogen unter der Schulter.', 'Knie (Einsteiger) bzw. Füße übereinander, Körper in einer Linie.', 'Hüfte langsam Richtung Boden senken …', '… und kräftig nach oben drücken. Nach der Hälfte der Zeit Seite wechseln.'],
+    tip: ['Schulter weg vom Ohr – aktiv abstützen', 'Kopf in Verlängerung der Wirbelsäule'], q: 'Side Plank Hip Dips' },
+  fallschirm: { n: ['Fallschirmspringer, Arme neben dem Körper', 'Fallschirmspringer, Arme in T-Position', 'Fallschirmspringer, Arme in Y-Position'], a: ['superman', 'ytw', 'ytw'],
+    so: ['Bauchlage, Stirn knapp über dem Boden.', 'Arme je nach Stufe neben dem Körper, seitlich (T) oder schräg nach vorn (Y).', 'Brust, Arme und Beine gleichzeitig leicht anheben – wie ein Fallschirmspringer im freien Fall.', 'Kurz halten, langsam ablegen.'],
+    tip: ['Blick zum Boden, Nacken lang', 'Nur so hoch, wie es ohne Schmerz im unteren Rücken geht', 'Po fest anspannen'], q: 'Superman Übung Rücken' },
+  beinheber: { n: ['Beinheber mit angewinkelten Knien', 'Beinheber mit gestreckten Beinen', 'Beinheber mit Po-Anheben'], a: ['legraise', 'legraise', 'legraise'],
+    so: ['Rückenlage, Arme neben dem Körper, Hände unter den Po legen.', 'Beine anheben, bis sie senkrecht stehen.', 'Langsam absenken, bis die Fersen knapp über dem Boden schweben.', 'Profi: oben zusätzlich den Po ein Stück vom Boden heben.'],
+    tip: ['Unterer Rücken bleibt am Boden – sonst Beine weniger tief senken', 'Langsam ablassen ist der wichtigste Teil'], q: 'Beinheben liegend Anfänger' },
+  twist: { n: ['Russischer Twist, Füße am Boden', 'Russischer Twist, Füße angehoben', 'Russischer Twist mit Wasserflasche'], a: ['twist', 'twist', 'twist'],
+    so: ['Sitzen, Knie gebeugt, Oberkörper leicht zurücklehnen.', 'Hände vor der Brust zusammen (Profi: Wasserflasche halten).', 'Oberkörper abwechselnd nach rechts und links drehen, Hände neben die Hüfte.', 'Profi/Fortgeschritten: Füße dabei vom Boden lösen.'],
+    tip: ['Rücken lang, nicht rund werden', 'Die Drehung kommt aus dem Oberkörper, nicht nur aus den Armen'], q: 'Russian Twist Anfänger' },
+  skorpion: { n: ['Skorpion-Kick aus dem Vierfüßlerstand', 'Skorpion-Kick aus dem Liegestütz', 'Skorpion-Kick quer über den Körper'], a: ['quadhip', 'scorpion', 'scorpion'], side: true,
+    so: ['Einsteiger: Vierfüßlerstand. Fortgeschritten/Profi: hoher Liegestütz.', 'Ein Knie beugen und die Ferse kräftig nach hinten-oben Richtung Decke kicken.', 'Profi: das Bein quer über den Körper zur anderen Seite führen.', 'Zurück in die Ausgangsposition, Seite wechseln.'],
+    tip: ['Schultern bleiben über den Händen', 'Bauch fest, Hüfte nicht wegdrehen', 'Flüssig, aber kontrolliert'], q: 'Scorpion Kick Übung' },
+  seestern: { n: ['Seestern auf den Knien (oberer Arm hoch)', 'Seestern im Seitstütz (Arm hoch)', 'Seestern im Seitstütz (Arm und Bein hoch)'], a: ['sideplank', 'star', 'star'], side: true,
+    so: ['Seitstütz auf der Hand oder dem Unterarm, Körper in einer Linie.', 'Den oberen Arm zur Decke strecken – du bildest einen Stern.', 'Profi: zusätzlich das obere Bein anheben.', 'Kurz halten, absenken, nach der Hälfte Seite wechseln.'],
+    tip: ['Hüfte bleibt oben', 'Blick folgt der oberen Hand'], q: 'Star Side Plank' },
+  ausfallHoch: { n: ['Ausfallschritt mit Armen über dem Kopf', 'Ausfallschritt, Arme hoch, Seitneigung (halb)', 'Ausfallschritt, Arme hoch, volle Seitneigung'], a: ['lungeUp', 'lungeUp', 'lungeUp'], side: true,
+    so: ['Arme gestreckt über den Kopf, Hände zusammen.', 'Großer Schritt nach vorn, hinteres Knie Richtung Boden.', 'Fortgeschritten/Profi: unten den Oberkörper zur Seite des vorderen Beins neigen.', 'Aufrichten, zurück in den Stand, Seite wechseln.'],
+    tip: ['Arme bleiben neben den Ohren', 'Vorderes Knie nicht über die Zehen schieben'], q: 'Ausfallschritt Arme über Kopf' },
+  // Mobilität
+  hueftkreis: { n: ['Hüftkreisen im Vierfüßlerstand'], a: ['quadhip'], side: true, mob: true,
+    so: ['Vierfüßlerstand: Hände unter den Schultern, Knie unter der Hüfte.', 'Ein Knie zur Seite anheben und große, langsame Kreise mit dem Knie malen.', 'Nach 5 Kreisen Richtung wechseln, dann das andere Bein.'], tip: ['Rücken bleibt ruhig wie ein Tisch'], q: 'Hüftkreisen Vierfüßlerstand' },
+  schulterSeite: { n: ['Schulterkreisen in Seitenlage'], a: ['openbook'], side: true, mob: true,
+    so: ['Seitenlage, Knie angewinkelt, Arme nach vorn übereinander.', 'Den oberen Arm in einem großen Bogen über den Kopf nach hinten führen.', 'Blick folgt der Hand, dann zurück nach vorn.'], tip: ['Knie bleiben aufeinander liegen', 'Langsam – nicht reißen'], q: 'Schulterkreisen Seitenlage Mobility' },
+  hundKnie: { n: ['Vom Hund in den Kniestand'], a: ['dogkneel'], mob: true,
+    so: ['Herabschauender Hund: Hände und Füße am Boden, Po hoch.', 'Langsam die Knie ablegen und den Oberkörper aufrichten.', 'Aus dem Kniestand wieder zurück in den Hund.'], tip: ['Fersen ziehen im Hund Richtung Boden', 'Ruhig atmen'], q: 'Downward Dog Anfänger' },
+  knieAusfall: { n: ['Kniender Ausfallschritt, Arme über Kopf'], a: ['kneelunge'], side: true, mob: true,
+    so: ['Ein Knie am Boden, anderer Fuß vorn aufgestellt.', 'Hüfte nach vorn schieben, Arme über den Kopf strecken.', 'Kurz halten, zurück, nach der Hälfte Seite wechseln.'], tip: ['Po anspannen – dann dehnt die Hüfte vorne'], q: 'Hüftbeuger Dehnung kniend' },
+  zDehnung: { n: ['Z-Dehnung (90/90-Sitz)'], a: ['z90'], side: true, mob: true,
+    so: ['Sitzen: vorderes Bein im rechten Winkel vor dir, hinteres Bein im rechten Winkel neben dir.', 'Aufrecht sitzen, dann mit langem Rücken über das vordere Bein beugen.', '20 Sek. halten, Seite wechseln.'], tip: ['Nicht federn', 'Beide Sitzbeine möglichst am Boden'], q: '90 90 stretch' },
+  graetsche: { n: ['Sitzende Grätsche'], a: ['spinestretch'], mob: true,
+    so: ['Mit gegrätschten, gestreckten Beinen aufrecht sitzen.', 'Mit langem Rücken nach vorn, dann zum rechten und linken Bein lehnen.', 'Jede Position 15 Sek. halten.'], tip: ['Knie zeigen zur Decke', 'Lieber gerader Rücken als weit nach unten'], q: 'Grätsche Dehnung sitzend' },
+  skorpionDehn: { n: ['Skorpion-Dehnung in Bauchlage'], a: ['scorpstretch'], side: true, mob: true,
+    so: ['Bauchlage, Arme seitlich ausgestreckt.', 'Ein Bein beugen und die Ferse über den Rücken Richtung andere Hand führen.', '20 Sek. halten, Seite wechseln.'], tip: ['Schultern bleiben möglichst am Boden', 'Nur so weit, wie es angenehm zieht'], q: 'Scorpion Stretch' },
+  // Stuhl-Workout & Klassiker
+  stuhlKnie: { n: ['Aufstehen vom Stuhl und hinsetzen', 'Kniebeuge vor dem Stuhl (Po tippt nur an)', 'Kniebeuge vor dem Stuhl mit 3 Sek. Halten'], a: ['squatChair', 'squatChair', 'squatChair'], need: 'Stuhl',
+    so: ['Vor einen Stuhl stellen, Füße hüftbreit, Arme nach vorn.', 'Po langsam nach hinten zum Stuhl senken.', 'Einsteiger: kurz hinsetzen. Fortgeschritten: Sitzfläche nur antippen. Profi: knapp darüber 3 Sek. halten.', 'Über die Fersen wieder aufstehen.'],
+    tip: ['Ohne Schwung und ohne Hände aufstehen', 'Knie zeigen nach außen in Richtung Zehen'], q: 'Kniebeuge Stuhl Anfänger' },
+  stuhlPush: { n: ['Liegestütz an der Wand', 'Liegestütz an der Stuhlkante', 'Liegestütz mit Füßen auf dem Stuhl'], a: ['pushWall', 'pushWall', 'push'], need: 'Stuhl (an die Wand stellen)',
+    so: ['Hände schulterbreit an Wand bzw. Sitzkante – der Stuhl steht fest an der Wand.', 'Körper gerade wie ein Brett, Bauch fest.', 'Brust langsam zur Kante senken.', 'Kräftig zurückdrücken. Profi: Hände am Boden, Füße auf dem Stuhl.'],
+    tip: ['Je höher die Hände, desto leichter', 'Kein Hohlkreuz'], q: 'Liegestütz Stuhl' },
+  stepup: { n: ['Step-ups auf eine Treppenstufe mit Halt', 'Step-ups auf einen stabilen Stuhl', 'Step-ups mit Knieheben'], a: ['stepup', 'stepup', 'stepup'], side: true, need: 'Stufe oder stabiler Stuhl',
+    so: ['Vor eine Stufe bzw. einen an die Wand gestellten Stuhl stellen.', 'Ganzen Fuß aufsetzen und über dieses Bein hochsteigen.', 'Profi: oben das andere Knie bis Hüfthöhe ziehen.', 'Kontrolliert wieder runter, Bein wechseln.'],
+    tip: ['Nicht mit dem unteren Bein abstoßen', 'Oberkörper aufrecht'], q: 'Step ups Stuhl' },
+  sitzKnie: { n: ['Knieheben im Sitzen', 'Knieheben im Sitzen, schnell', 'Knieheben im Sitzen, beide Knie zugleich'], a: ['seatKnee', 'seatKnee', 'seatKnee'], need: 'Stuhl',
+    so: ['Aufrecht auf die vordere Stuhlhälfte setzen, Hände seitlich an der Sitzfläche.', 'Bauch anspannen und ein Knie Richtung Brust heben.', 'Absetzen und das andere Knie heben.', 'Profi: leicht zurücklehnen und beide Knie zugleich heben.'],
+    tip: ['Rücken bleibt lang', 'Ausatmen beim Hochziehen'], q: 'Knieheben sitzend' },
+  sitzStreck: { n: ['Beinstrecken im Sitzen', 'Beinstrecken im Sitzen mit 2 Sek. Halten', 'Beinstrecken im Sitzen, beide Beine'], a: ['seatExt', 'seatExt', 'seatExt'], need: 'Stuhl',
+    so: ['Aufrecht sitzen, Hände halten die Sitzfläche.', 'Ein Bein nach vorn strecken, bis es waagerecht ist, Zehen zu dir ziehen.', 'Oben kurz den Oberschenkel anspannen, dann langsam absenken.', 'Abwechselnd – Profi: beide Beine zugleich.'],
+    tip: ['Nicht nach hinten fallen lassen', 'Gut für die Knie – langsam ausführen'], q: 'Beinstrecken im Sitzen' },
+  bergsteiger: { n: ['Bergsteiger langsam (Hände auf dem Stuhl)', 'Bergsteiger', 'Bergsteiger schnell'], a: ['climber', 'climber', 'climber'],
+    so: ['Hoher Liegestütz: Hände unter den Schultern (Einsteiger: auf der Sitzfläche).', 'Ein Knie zur Brust ziehen, wieder zurückstellen.', 'Beine abwechseln – wie Bergsteigen im Liegen.', 'Tempo je nach Stufe steigern.'],
+    tip: ['Po bleibt unten auf Schulterhöhe', 'Schultern über den Händen'], q: 'Mountain Climbers Anfänger' },
+  crunch: { n: ['Crunch (kleine Bewegung)', 'Crunch', 'Fahrrad-Crunch'], a: ['crunch', 'crunch', 'crisscross'],
+    so: ['Rückenlage, Knie aufgestellt, Fingerspitzen locker an den Schläfen.', 'Ausatmen und die Schulterblätter vom Boden heben.', 'Kurz halten, langsam ablegen.', 'Profi: Ellbogen abwechselnd zum gegenüberliegenden Knie, das andere Bein strecken.'],
+    tip: ['Nicht am Kopf ziehen', 'Blick schräg zur Decke'], q: 'Crunch richtig' },
+  hampelmann: { n: ['Hampelmann ohne Sprung', 'Hampelmann', 'Hampelmann schnell'], a: ['jack', 'jack', 'jack'],
+    so: ['Aufrecht stehen, Arme seitlich.', 'Einsteiger: einen Fuß zur Seite tippen und die Arme über den Kopf führen.', 'Fortgeschritten: Beine im Sprung grätschen, Hände über dem Kopf zusammen.', 'Zurück und im Rhythmus wiederholen.'],
+    tip: ['Leise auf den Fußballen landen', 'Arme ganz strecken'], q: 'Hampelmann Anfänger' },
+  unterarm: { n: ['Unterarmstütz auf den Knien', 'Unterarmstütz', 'Unterarmstütz mit Beinheben'], a: ['plankKnee', 'plank', 'plankleg'], hold: true,
+    so: ['Ellbogen unter den Schultern, Unterarme parallel.', 'Knie (Einsteiger) bzw. Zehen aufstellen, Körper bildet eine gerade Linie.', 'Bauch und Po anspannen und halten.', 'Profi: abwechselnd ein Bein kurz anheben.'],
+    tip: ['Kein Hohlkreuz, Po nicht hochstrecken', 'Ruhig weiteratmen'], q: 'Unterarmstütz richtig' },
+};
+/*
+ * Workouts nach Themen. fmt 'saetze': jede Übung mehrere Sätze hintereinander (40 Sek. / 20 Sek.),
+ * 'zirkel': alle Übungen nacheinander als Runde (45 Sek. / 15 Sek.), 'mob': ruhige Abfolge.
+ * Anzahl Sätze bzw. Runden je Stufe: n = [Einsteiger, Fortgeschritten, Profi]
+ */
+const LEO_WO = [
+  { n: 'Po & Beine', icon: '🍑', d: 'Kniebeugen, Ausfallschritte, Kreuzheben und Beckenheben – formt Po und Oberschenkel.', fmt: 'saetze', s: [3, 4, 5], ex: ['kniebeuge', 'ausfallR', 'seitAusfall', 'kreuzheben1', 'bruecke'] },
+  { n: 'Oberkörper: Ziehen & Drücken', icon: '💪', d: 'Rücken, Brust, Schultern und Arme – mit Tür, Handtuch und Stuhl.', fmt: 'saetze', s: [3, 4, 5], ex: ['tuerziehen', 'liegestuetz', 'schultern', 'handtuchCurl', 'dips'] },
+  { n: 'Bauch & Rumpf', icon: '🧱', d: 'Stütz-Varianten, Rückenstrecker und Bauch – für eine starke Mitte und gute Haltung.', fmt: 'saetze', s: [3, 4, 5], ex: ['schaukeln', 'beinscheren', 'hueftheben', 'fallschirm', 'beinheber', 'twist'] },
+  { n: 'Ganzkörper-Zirkel', icon: '🔄', d: 'Alle Muskeln in Runden – bringt den Puls hoch und verbrennt viel.', fmt: 'zirkel', s: [3, 4, 5], ex: ['skorpion', 'kniebeuge', 'tuerziehen', 'seestern', 'ausfallHoch'] },
+  { n: 'Klassiker-Challenge (auf Zeit)', icon: '🏆', d: 'Feste Wiederholungen in Runden – stoppe deine Zeit und schlage sie beim nächsten Mal!', fmt: 'reps', s: [2, 3, 3],
+    ex: [['liegestuetz', [8, 12, 20]], ['kniebeuge', [15, 25, 30]], ['ausfallR', [10, 16, 20]], ['bergsteiger', [16, 20, 30]], ['crunch', [15, 25, 30]], ['beinheber', [10, 20, 25]], ['hampelmann', [30, 50, 60]], ['unterarm', [30, 60, 90]]] },
+  { n: 'Stuhl-Workout (sanft)', icon: '🪑', d: 'Ganzkörper mit einem Stuhl – gelenkschonend, ideal zum Einstieg oder an müden Tagen.', fmt: 'zirkel', s: [2, 3, 3], ex: ['stuhlKnie', 'stuhlPush', 'dips', 'stepup', 'sitzKnie', 'sitzStreck'] },
+  { n: 'Beweglichkeit', icon: '🧘', d: 'Ruhige Mobility-Abfolge für Hüfte, Schultern und Rücken – auch morgens oder abends.', fmt: 'mob', s: [1, 1, 2], ex: ['hueftkreis', 'schulterSeite', 'hundKnie', 'knieAusfall', 'zDehnung', 'graetsche', 'skorpionDehn'] },
+];
+const LEO_WARMUP = [
+  ['Marschieren auf der Stelle', 60, 'march', 'Knie locker anheben, Arme mitschwingen'],
+  ['Armkreisen', 45, 'arms', 'Große Kreise, vorwärts und rückwärts'],
+  ['Hüftkreisen im Vierfüßlerstand', 45, 'quadhip', 'Mit jedem Knie langsam große Kreise'],
+  ['Leichte Kniebeugen', 45, 'squat', 'Nur halbe Tiefe, ganz locker'],
+  ['Hampelmann ohne Sprung', 45, 'jack', 'Arme über den Kopf, Fuß seitlich tippen'],
+];
+const LEO_COOLDOWN = [
+  ['Kniender Ausfallschritt, Arme über Kopf', 60, 'kneelunge', 'Hüfte nach vorn schieben, nach der Hälfte Seite wechseln'],
+  ['Kindhaltung', 60, 'child', 'Po zu den Fersen, ruhig in den Rücken atmen'],
+];
+

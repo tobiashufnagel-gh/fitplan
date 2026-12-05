@@ -56,7 +56,7 @@ const save = () => { localStorage.setItem(STORE, JSON.stringify(S)); if (window.
 /* ---------- Eigene Rezepte (z. B. Lieblingsfrühstück) ---------- */
 function applyMyRecipes() {
   for (let i = RECIPES.length - 1; i >= 0; i--) if (RECIPES[i].mine) RECIPES.splice(i, 1);
-  for (const r of S.myRecipes || []) if (r && r.id && Array.isArray(r.ing) && r.ing.every(([k]) => ING[k])) RECIPES.push(Object.assign({}, r, { mine: true }));
+  for (const r of S.myRecipes || []) if (r && r.id && Array.isArray(r.ing) && r.ing.every(([k]) => ING[k])) RECIPES.push(Object.assign({}, r, { mine: true, img: safeImg(r.img) }));
 }
 applyMyRecipes();
 
@@ -508,9 +508,15 @@ function needs(startIso) {
 // Status je Artikel: offen, gekauft, nachkaufen
 function shopStatus(startIso) {
   const need = needs(startIso), bought = S.bought[startIso] || {};
+  // Lager (Kühlschrank/Gefriertruhe/Vorrat): was schon da ist, gilt als abgehakt
+  const cover = stockCover(startIso), used = stockOn() ? usedInPeriod(startIso) : {};
   const items = Object.keys(need).map(k => {
-    const b = bought[k] || 0, missing = Math.max(0, need[k] - b);
-    return { k, need: need[k], bought: b, missing, state: b === 0 ? 'open' : missing > 0 ? 'more' : 'done' };
+    const b = bought[k] || 0, u = used[k] || 0, rem = Math.max(0, need[k] - u);
+    const st = cover[k] || 0, have = Math.max(st, b - u);
+    const missing = have === Infinity ? 0 : Math.ceil(Math.max(0, rem - have) / 10) * 10;
+    const fromStock = st > 0 && (b === 0 || missing > 0 && st >= b - u);
+    const state = missing === 0 ? 'done' : b > 0 ? 'more' : 'open';
+    return { k, need: need[k], bought: b, missing, stock: st, stocked: missing === 0 && b === 0 && st > 0, part: missing > 0 && fromStock, state };
   });
   const leftovers = Object.keys(bought).filter(k => bought[k] > 0 && !need[k]);
   return { items, leftovers, started: Object.values(bought).some(v => v > 0) };
@@ -536,7 +542,7 @@ function minutesFor(type, wk) {
   if (type === 'ruhe') return 0;
   const lv = S.profile.level === 'fort' ? 1 : 0;
   const base = WORKOUTS[type].min[lv];
-  if (type === 'kraft' || type === 'mobil' || WORKOUTS[type].sport) return base;
+  if (type === 'kraft' || type === 'mobil' || type === 'athletik' || WORKOUTS[type].sport) return base;
   if (type === 'hiit' || type === 'pilates') return Math.min(base + 5 * Math.floor(weekIndex(wk) / 4), base + 10); // langsam steigern, max. +10 Min.
   const cap = lv ? 75 : 60; // Ausdauer: alle 2 Wochen +5 Minuten
   return Math.min(base + 5 * Math.floor(weekIndex(wk) / 2), Math.max(cap, base));
@@ -557,23 +563,108 @@ function genWorkouts(wk) {
   const kraftDays = new Set();
   for (let k = 0; k < sc; k++) kraftDays.add(sel[Math.ceil(k * n / sc)]);
   const pref = S.profile.cardio || 'gehen';
-  const extra = [S.profile.hiit && 'hiit', S.profile.pilates && 'pilates'].filter(Boolean); // je 1× pro Woche statt einer Ausdauereinheit
-  let ci = 0;
-  const arr = [];
+  const extra = [S.profile.hiit && 'hiit', S.profile.athletik && 'athletik', S.profile.pilates && 'pilates'].filter(Boolean); // je 1× pro Woche statt einer Ausdauereinheit
+  let ci = 0, kc = 0;
+  const wi = weekIndex(wk), arr = [];
   for (let i = 0; i < 7; i++) {
     let type = 'ruhe';
     if (sp[i]) type = sp[i];
     else if (sel.includes(i)) {
-      if (kraftDays.has(i)) type = 'kraft';
+      if (kraftDays.has(i)) type = (S.profile.ks || 'leo') === 'leo' ? 'leo' : 'kraft';
       else if (extra.length) type = extra.shift();
       else { type = (S.profile.level === 'fort' && ci % 2 === 1) ? 'intervall' : pref; ci++; }
     }
-    arr.push({ type, min: minutesFor(type, wk), done: false });
+    const wo = { type, min: minutesFor(type, wk), done: false };
+    // Varianten rotieren: Kraft A → B → C fortlaufend über die Wochen, sonst wöchentlich wechselnd
+    if (type === 'kraft') wo.v = (wi * Math.max(1, sc) + kc++) % KRAFT.length;
+    else if (type === 'leo') { wo.v = LEO_ROT[(wi * Math.max(1, sc) + kc++) % LEO_ROT.length]; wo.min = leoMinutes(wo.v, leoLv()); }
+    else if (VARIANTS[type]) wo.v = wi % VARIANTS[type].length;
+    arr.push(wo);
+  }
+  // Mobilität & Yoga als aktive Erholung an einem Ruhetag (bevorzugt nach Sport/Kraft)
+  if (S.profile.mobil) {
+    const rest = [0, 1, 2, 3, 4, 5, 6].filter(i => arr[i].type === 'ruhe');
+    const after = rest.find(i => i > 0 && arr[i - 1].type !== 'ruhe') ?? rest[0];
+    if (after != null) arr[after] = { type: 'mobil', min: minutesFor('mobil', wk), done: false, v: wi % MOBIL.length };
   }
   S.workouts[wk] = arr;
   save();
 }
 function ensureWo(wk) { if (!S.workouts[wk]) genWorkouts(wk); return S.workouts[wk]; }
+// Geführte Einheiten mit wechselnden Varianten
+const VARIANTS = { kraft: KRAFT, athletik: ATHLETIK, pilates: PILATES, mobil: MOBIL, hiit: HIIT_FMT, leo: LEO_WO };
+/* ---------- Leo-Workout ohne Geräte ---------- */
+const leoLv = () => { const p = S.profile || {}; return p.bw != null ? +p.bw : p.level === 'fort' ? 1 : 0; };
+const LEO_ROT = [0, 1, 2, 3, 4]; // Themen, die an Krafttagen der Reihe nach drankommen
+function leoEx(key, lv) {
+  const e = LEO_EX[key], i = Math.min(lv, e.n.length - 1);
+  return { key, name: e.n[i], anim: e.a[Math.min(lv, e.a.length - 1)], so: lv === 2 && e.soPro ? e.soPro : e.so, tip: e.tip || [], side: !!e.side, need: e.need, q: e.q, hold: !!e.hold };
+}
+const leoItem = it => Array.isArray(it) ? it : [it, null];
+function leoSteps(v, lv) {
+  const W = LEO_WO[v], steps = [], n = W.s[lv], E = W.ex.map(leoItem);
+  const mk = (e, extra) => Object.assign({ kind: 'work', n: e.name, anim: e.anim, so: e.so, tip: e.tip, need: e.need, q: e.q, howto: true }, extra);
+  if (W.fmt !== 'mob') LEO_WARMUP.forEach(([nm, sec, a, tip], i) => steps.push({ kind: 'warm', n: nm, sec, anim: a, cues: [tip], label: `Aufwärmen ${i + 1}/${LEO_WARMUP.length}` }));
+  if (W.fmt === 'saetze') {
+    E.forEach(([k], i) => { const e = leoEx(k, lv);
+      for (let s = 0; s < n; s++) {
+        steps.push(mk(e, { sec: 40, target: `Satz ${s + 1}/${n} · 40 Sek. sauber & gleichmäßig${e.side ? ' – Seiten abwechseln' : ''}`, label: `${W.n} · Übung ${i + 1}/${E.length}` }));
+        if (!(s === n - 1 && i === E.length - 1)) steps.push({ kind: 'rest', n: s === n - 1 ? 'Übungswechsel' : 'Pause', sec: s === n - 1 ? 45 : 20, label: s === n - 1 ? 'Gleich kommt eine neue Übung' : 'Kurz durchatmen' });
+      } });
+  } else if (W.fmt === 'zirkel') {
+    for (let r = 0; r < n; r++) E.forEach(([k], i) => { const e = leoEx(k, lv);
+      steps.push(mk(e, { sec: 45, target: `45 Sek. im gleichmäßigen Tempo${e.side ? ' – Seiten abwechseln' : ''}`, label: `${W.n} · Runde ${r + 1}/${n} · ${i + 1}/${E.length}` }));
+      const last = i === E.length - 1;
+      if (!(last && r === n - 1)) steps.push({ kind: 'rest', n: last ? 'Rundenpause' : 'Pause', sec: last ? 60 : 15, label: last ? `Runde ${r + 1} geschafft!` : 'Weiter zur nächsten Übung' });
+    });
+  } else if (W.fmt === 'mob') {
+    for (let r = 0; r < n; r++) E.forEach(([k], i) => { const e = leoEx(k, lv);
+      steps.push(mk(e, { sec: 60, target: e.side ? '30 Sek. je Seite – ruhig atmen' : 'ruhig atmen, nicht federn', label: `${W.n} · ${i + 1}/${E.length}` }));
+      if (!(r === n - 1 && i === E.length - 1)) steps.push({ kind: 'rest', n: 'Kurz lösen', sec: 10, label: 'Übergang' });
+    });
+  } else { // Wiederholungen auf Zeit
+    for (let r = 0; r < n; r++) E.forEach(([k, reps], i) => { const e = leoEx(k, lv), x = reps[lv];
+      if (e.hold) steps.push(mk(e, { sec: x, target: `${x} Sek. halten`, label: `${W.n} · Runde ${r + 1}/${n} · ${i + 1}/${E.length}` }));
+      else steps.push(mk(e, { sec: Math.round(x * 3), manual: true, reps: x, target: `${x} Wiederholungen${e.side ? ' (insgesamt, Seiten abwechseln)' : ''} – dann auf „Geschafft“`, label: `${W.n} · Runde ${r + 1}/${n} · ${i + 1}/${E.length}` }));
+      if (i === E.length - 1 && r < n - 1) steps.push({ kind: 'rest', n: 'Rundenpause', sec: 60, label: `Runde ${r + 1} geschafft!` });
+    });
+  }
+  if (W.fmt !== 'mob') LEO_COOLDOWN.forEach(([nm, sec, a, tip]) => steps.push({ kind: 'warm', n: nm, sec, anim: a, cues: [tip], label: 'Abschluss' }));
+  return steps;
+}
+const leoMinutes = (v, lv) => Math.max(10, Math.round(leoSteps(v, lv).reduce((a, s) => a + s.sec, 0) / 300) * 5);
+function leoTable(wo, wk, di) {
+  const v = woVar(wo, wk, di), W = LEO_WO[v], lv = leoLv(), n = W.s[lv];
+  const fmt = { saetze: `${n} Sätze pro Übung à 40 Sek., dazwischen 20 Sek. Pause`, zirkel: `${n} Runden – jede Übung 45 Sek., 15 Sek. Pause`, mob: 'ruhige Abfolge, je 60 Sek.', reps: `${n} Runden auf Zeit – Wiederholungen schaffen, dann weiter` }[W.fmt];
+  return `<p class="small muted" style="margin:4px 0">${W.icon} ${W.d}<br>Stufe <b>${LEO_LEVELS[lv]}</b> · ${fmt}. Übung antippen für die Anleitung.</p>
+    ${W.ex.map(leoItem).map(([k, reps]) => { const e = leoEx(k, lv);
+      const amt = W.fmt === 'reps' ? (e.hold ? `${reps[lv]} Sek. halten` : `${reps[lv]} Wdh.`) : W.fmt === 'saetze' ? `${n} × 40 Sek.` : W.fmt === 'zirkel' ? '45 Sek.' : '60 Sek.';
+      return `<details class="leoex"><summary>${animSvg(e.anim, 'small')}<span class="lxn"><b>${e.name}</b><span class="small muted">${amt}${e.side ? ' · beide Seiten' : ''}${e.need ? ' · 🧰 ' + e.need : ''}</span></span></summary>
+        <div class="lxbody">${animSvg(e.anim)}<ol>${e.so.map(x => `<li>${x}</li>`).join('')}</ol>
+        <ul class="tips">${e.tip.map(x => `<li>💡 ${x}</li>`).join('')}</ul>
+        <a class="small" href="https://www.youtube.com/results?search_query=${encodeURIComponent(e.q || e.name)}" target="_blank" rel="noopener">▶ Video-Beispiele ansehen</a></div></details>`; }).join('')}`;
+}
+function leoFeedback() {
+  const lv = leoLv();
+  return `<div class="leofb"><p><b>Wie war's?</b> Aktuelle Stufe: ${LEO_LEVELS[lv]}</p>
+    <div class="row" style="justify-content:center;gap:8px">
+      <button class="btn" data-act="leoFb" data-d="1" ${lv >= 2 ? 'disabled' : ''}>💪 Zu leicht</button>
+      <button class="btn" data-act="leoFb" data-d="0">👍 Genau richtig</button>
+      <button class="btn" data-act="leoFb" data-d="-1" ${lv <= 0 ? 'disabled' : ''}>😮‍💨 Zu schwer</button></div></div>`;
+}
+function woVar(wo, wk, di) {
+  const L = VARIANTS[wo.type];
+  if (!L) return 0;
+  const v = wo.v != null ? wo.v : weekIndex(wk) + (di || 0);
+  return ((v % L.length) + L.length) % L.length;
+}
+const woSession = (wo, wk, di) => VARIANTS[wo.type] ? VARIANTS[wo.type][woVar(wo, wk, di)] : null;
+// HIIT: 6 Übungen aus dem Pool, jede Woche eine andere Auswahl
+function hiitPick(wk, di) {
+  const off = (weekIndex(wk) * 4 + (di || 0) * 2) % HIIT_EX.length;
+  return Array.from({ length: 6 }, (_, i) => HIIT_EX[(off + i) % HIIT_EX.length]);
+}
+const woTitle = (wo, wk, di) => { const s = woSession(wo, wk, di); return s ? (wo.type === 'hiit' ? 'HIIT · ' + s.n : s.n) : WORKOUTS[wo.type].n; };
 const woKcal = (wo, w) => Math.round(WORKOUTS[wo.type].met * w * wo.min / 60);
 
 /* ---------- Bausteine ---------- */
@@ -723,7 +814,7 @@ function vFeasts() {
     <p class="small muted">An Genusstagen plant die App nichts (oder nur ohne Abendessen) – es wird dafür auch nichts eingekauft. Studien zeigen: Wer flexibel bleibt statt starr zu verzichten, hält langfristig besser durch.</p>
     ${quick.length ? `<div class="chips" style="margin-bottom:10px">${quick.map(h => `<button class="btn" data-act="feastQuick" data-d="${h.d}" data-n="${h.name}" data-m="${h.mode}">+ ${h.name} ${dm(parse(h.d))}</button>`).join('')}</div>` : ''}
     ${list.length ? list.map(f => `<div class="rlist"><span class="rn">${dayLabel(parse(f.next))} · <b>${f.name}</b> <span class="muted small">· ${f.mode === 'tag' ? 'ganzer Tag frei' : 'Abendessen frei'}${f.yearly ? ' · jährlich' : ''}</span></span>
-      <button class="btn icon danger" data-act="feastDel" data-k="${f.i}" aria-label="Entfernen">✕</button></div>`).join('') : '<p class="small muted">Noch keine Genusstage eingetragen.</p>'}
+      <button class="btn icon danger" data-act="feastDel" data-k="${f.i}" aria-label="Entfernen">✕</button></div>`).join('') : emptyBox('Noch keine Genusstage', 'Geburtstag, Grillabend oder Urlaub? Trag den Tag ein – Leo plant drumherum.', '🎉')}
     <form id="fform" class="row" style="margin-top:10px">
       <input type="date" name="d" required min="${iso(today())}">
       <input type="text" name="n" placeholder="z. B. Geburtstag Anna" maxlength="40" required>
@@ -785,6 +876,7 @@ function vHeute() {
     if (day.eaten && day.eaten[mt.id]) { const r = R(day[mt.id]); const n = nut(r, factorFor(r, mt.id, c.target)); eatenK += n.k; eatenP += n.p; }
   }
   const sn = suppNutrition(iso(t)); eatenK += sn.k; eatenP += sn.p; // z. B. Eiweißshake
+  for (const x of snacksOf(iso(t))) { eatenK += x.k; eatenP += x.p || 0; } // spontan Gegessenes
   const W = WORKOUTS[wo.type];
   const lastW = currentWeight();
   const startW = S.weights.length ? [...S.weights].sort((a, b) => a.d.localeCompare(b.d))[0].w : S.profile.weight;
@@ -794,6 +886,7 @@ function vHeute() {
   ${feast ? `<div class="card">${feastBox(t, false)}</div>` : ''}
   ${upcomingFeast ? `<div class="card info">🎉 <b>${feastOf(upcomingFeast).name}</b> ist ${(upcomingFeast - t) / 864e5 === 1 ? 'morgen' : 'übermorgen'} – an dem Tag ${feastOf(upcomingFeast).mode === 'tag' ? 'ist nichts geplant' : 'ist das Abendessen frei'}. Bis dahin einfach normal weiter nach Plan.</div>` : ''}
   ${shopReminder()}
+  ${backupReminder()}
   ${cycTodayChip()}
   <div class="card">
     <div class="stats">
@@ -809,14 +902,15 @@ function vHeute() {
       <div class="row spread small"><span>Gegessen: <b>${num(eatenK)}</b> / ${num(c.target)} kcal</span><span>Eiweiß: ${num(eatenP)} / ${c.protein} g</span></div>
       ${bar(eatenK, c.target)}
       <div style="margin-top:8px">${slots.length ? slots.map(mt => mealRow(t, mt, c.target, true)).join('') : '<p>🎉 Heute ist nichts geplant – genieß den Tag!</p>'}</div>
+      ${snackBlock(iso(t))}
       <p class="small muted">Abhaken, wenn gegessen. 🔄 wechselt zum nächsten Gericht, Antippen zeigt Rezept & Auswahl. Viel Wasser trinken (ca. 2–3 Liter).</p>
     </div>
     <div class="card">
       <h2>${W.icon} Heutiges Training</h2>
-      <h3>${W.n}${wo.min ? ` · ${wo.min} Min.` : ''}</h3>
+      <h3>${woTitle(wo, wk, i)}${wo.min ? ` · ${wo.min} Min.` : ''}</h3>
       ${wo.type !== 'ruhe' ? `<div class="row" style="margin:6px 0">${startBtn(wk, i, wo)}<span class="small muted">mit Timer, Ansagen & Übungsbildern</span></div>` : ''}
       <p class="small muted">${W.desc}</p>
-      ${wo.type === 'kraft' ? exerciseTable(wk) : ''}
+      ${hasGuide(wo.type) ? `<details><summary>Übungen anzeigen</summary>${varSelect(wk, i, wo)}${exerciseTable(wk, wo, i)}</details>` : ''}
       ${wo.type !== 'ruhe' ? `
         <p class="small">Geschätzter Verbrauch: ca. <b>${num(woKcal(wo, lastW))} kcal</b></p>
         <label class="row"><input type="checkbox" class="check" data-act="wodone" data-wk="${wk}" data-d="${i}" ${wo.done ? 'checked' : ''}> <b>Erledigt!</b></label>` : ''}
@@ -869,7 +963,7 @@ function vErnaehrung() {
     <div class="chips">${COOKIDOO_COLLECTIONS.map(([n, id]) => `<a class="btn" href="https://cookidoo.de/collection/de-DE/p/${id}" target="_blank" rel="noopener">${n}</a>`).join('')}</div>
   </details>` : '<div>'}
   </div>
-  ${days}
+  <div class="pc2">${days}</div>
   <div class="card no-print">
     <details><summary><b>📖 Meine Rezepte</b> – Favoriten ⭐ & Ausschlüsse 🚫 verwalten</summary>${recipeManager()}</details>
   </div>`;
@@ -902,10 +996,11 @@ function vEinkauf() {
   const s = parse(period), e = periodEnd(s), st = shopStatus(period);
   const byState = x => ({ more: 0, open: 1, done: 2 })[x.state];
   const itemRow = x => {
-    const amount = x.state === 'more' ? x.missing : x.need;
-    return `<label class="shop-item ${x.state}">
+    const amount = x.state === 'done' ? x.need : x.missing;
+    const lt = x.stock ? (LOCS[(stockOf(x.k) || {}).loc] || LOCS.vorrat) : null;
+    return `<label class="shop-item ${x.state}${x.stocked ? ' stocked' : ''}">
         <input type="checkbox" class="check" data-act="shop" data-k="${x.k}" ${x.state === 'done' ? 'checked' : ''}>
-        <span class="n">${ING[x.k].n}${x.state === 'more' ? ` <span class="tag warn">nachkaufen</span>` : ''}</span>
+        <span class="n">${ING[x.k].n}${x.state === 'more' ? ` <span class="tag warn">nachkaufen</span>` : ''}${x.stocked ? ` <span class="tag stk">${lt[0]} im ${lt[1].split(' ')[0]}</span>` : x.part ? ` <span class="tag stk">${lt[0]} Rest da</span>` : ''}</span>
         <span class="amt">${x.state === 'more' ? '+' : ''}${fmtAmount(x.k, amount)}${ING[x.k].pc ? `<br><span class="small">${fmtPieces(x.k, amount)}</span>` : ''}</span>
       </label>`;
   };
@@ -947,6 +1042,8 @@ function vEinkauf() {
       <button class="btn" data-act="gotoPlan" data-p="${period}">🥗 Gerichte ansehen</button>
       <button class="btn" data-act="shopReset">Häkchen zurücksetzen</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
+      <button class="btn" data-act="golager">🧊 Kühlschrank & Vorrat</button>
+      <button class="btn" data-ics="einkauf">📅 Einkaufstage in Kalender</button>
     </div>
     <p class="small muted" style="margin-bottom:0">Mengen für ${Math.round((e - s) / 864e5) + 1} Tage bis zum nächsten Einkauf${persons() > 1 ? ` für <b>${persons()} Personen</b>` : ''}, passend zu deinen Portionen. Tauschst du ein Gericht, nachdem du schon eingekauft hast, erscheint hier nur noch, was <b>zusätzlich</b> fehlt. Basics wie Salz, Pfeffer, Gewürze, Zitrone, Knoblauch, Essig und Sojasauce sind nicht aufgeführt.</p>
   </div>
@@ -985,7 +1082,7 @@ function shareText() {
     if (!items.length) continue;
     txt += `\n${CAT[cat]}\n`;
     for (const x of items) {
-      const a = x.state === 'more' ? x.missing : x.need;
+      const a = x.missing;
       txt += `☐ ${ING[x.k].n}: ${fmtAmount(x.k, a)}${ING[x.k].pc ? ` (${fmtPieces(x.k, a)})` : ''}\n`;
     }
   }
@@ -1033,27 +1130,45 @@ document.addEventListener('submit', e => {
   const f = e.target; f.n.value = ''; f.a.value = ''; f.n.focus();
 });
 
-function exerciseTable(wk) {
-  const lv = S.profile.level === 'fort' ? 1 : 0, sets = kraftSets(wk);
-  return `<table class="ex">${EXERCISES.map(e => `<tr><td>${animSvg(e[4].a[lv], 'small')}</td><td>${e[lv]}</td><td class="muted" style="white-space:nowrap">${sets} × ${e[2 + lv]}</td></tr>`).join('')}</table>
-  <p class="small muted">Vorher 5 Min. aufwärmen (Marschieren auf der Stelle, Armkreisen). Bei Schmerzen abbrechen.</p>`;
+// Übersicht einer geführten Einheit (Übungen der aktuellen Variante)
+function exerciseTable(wk, wo, di) {
+  wo = wo || { type: 'kraft' };
+  if (wo.type === 'leo') return leoTable(wo, wk, di);
+  const lv = S.profile.level === 'fort' ? 1 : 0, s = woSession(wo, wk, di);
+  if (wo.type === 'kraft' || wo.type === 'athletik') {
+    const sets = wo.type === 'kraft' ? kraftSets(wk) : 2;
+    return `<p class="small muted" style="margin:4px 0">${s.d}</p><table class="ex">${s.ex.map(e => `<tr><td>${animSvg(e[4].a[lv], 'small')}</td><td>${e[lv]}</td><td class="muted" style="white-space:nowrap">${sets} × ${e[2 + lv]}</td></tr>`).join('')}</table>
+    <p class="small muted">${wo.type === 'athletik' ? 'Mit dynamischem Aufwärmen (Skipping, Hampelmann, seitliche Schritte). Sprünge nur ausgeruht und auf weichem Boden.' : 'Vorher 5 Min. aufwärmen (Marschieren auf der Stelle, Armkreisen). Bei Schmerzen abbrechen.'}</p>`;
+  }
+  if (wo.type === 'pilates' || wo.type === 'mobil') {
+    return `<p class="small muted" style="margin:4px 0">${s.d}</p><table class="ex">${s.ex.map(e => `<tr><td>${animSvg(lv && e[5] ? e[5] : e[2], 'small')}</td><td>${lv && e[4] ? e[4] : e[0]}</td><td class="muted" style="white-space:nowrap">${e[1] + (lv && wo.type === 'pilates' ? 15 : 0)} Sek.</td></tr>`).join('')}</table>`;
+  }
+  if (wo.type === 'hiit') {
+    return `<p class="small muted" style="margin:4px 0">${s.d}</p><table class="ex">${hiitPick(wk, di).map(e => `<tr><td>${animSvg(e[2], 'small')}</td><td>${e[lv]}</td></tr>`).join('')}</table>`;
+  }
+  return '';
 }
+const hasGuide = t => ['kraft', 'athletik', 'pilates', 'mobil', 'hiit', 'leo'].includes(t);
+// Auswahl der Variante (z. B. Kraft A/B/C)
+const varSelect = (wk, di, wo) => VARIANTS[wo.type] ? `<select class="varsel" data-act="woVar" data-wk="${wk}" data-d="${di}" aria-label="Variante">${VARIANTS[wo.type].map((s, i) => `<option value="${i}" ${i === woVar(wo, wk, di) ? 'selected' : ''}>${wo.type === 'hiit' ? 'Format: ' : ''}${s.n}</option>`).join('')}</select>` : '';
 
 /* ---------- Geführtes Training: Timer, Ansagen, Animationen ---------- */
 const fmtClock = s => { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${z(t % 60)}`; };
 // Baut die Abfolge der Schritte für eine Einheit
-function buildSteps(wo, wk) {
-  const lv = S.profile.level === 'fort' ? 1 : 0, steps = [];
-  if (wo.type === 'kraft') {
-    WARMUP.forEach(([n, sec, a, tip], i) => steps.push({ kind: 'warm', n, sec, anim: a, cues: [tip], label: `Aufwärmen ${i + 1}/${WARMUP.length}` }));
-    const rounds = kraftSets(wk), work = lv ? 45 : 40, rest = lv ? 15 : 20;
+function buildSteps(wo, wk, di) {
+  const lv = S.profile.level === 'fort' ? 1 : 0, steps = [], ses = woSession(wo, wk, di);
+  if (wo.type === 'leo') return leoSteps(woVar(wo, wk, di), leoLv());
+  if (wo.type === 'kraft' || wo.type === 'athletik') {
+    const EX = ses.ex, ath = wo.type === 'athletik', WU = ath ? ATH_WARMUP : WARMUP;
+    WU.forEach(([n, sec, a, tip], i) => steps.push({ kind: 'warm', n, sec, anim: a, cues: [tip], label: `Aufwärmen ${i + 1}/${WU.length}` }));
+    const rounds = ath ? 2 : kraftSets(wk), work = lv ? 45 : 40, rest = ath ? 30 : lv ? 15 : 20;
     for (let r = 0; r < rounds; r++) {
-      EXERCISES.forEach((e, i) => {
-        const hold = e[4].hold, sec = hold ? (lv ? 40 : 20) : work;
+      EX.forEach((e, i) => {
+        const hold = e[4].hold, sec = hold ? (e[4].hs ? e[4].hs[lv] : lv ? 40 : 20) : work;
         steps.push({ kind: 'work', n: e[lv], sec, anim: e[4].a[lv], cues: e[4].cues, q: e[4].q,
-          target: hold ? `${sec} Sek. halten` : `ca. ${e[2 + lv]} Wdh. – in ruhigem Tempo`,
-          label: `Runde ${r + 1}/${rounds} · Übung ${i + 1}/${EXERCISES.length}` });
-        const last = i === EXERCISES.length - 1;
+          target: hold ? `${sec} Sek. halten` : `ca. ${e[2 + lv]} Wdh. – ${ath ? 'Qualität vor Tempo' : 'in ruhigem Tempo'}`,
+          label: `${ses.n.split(' · ')[0]} · Runde ${r + 1}/${rounds} · Übung ${i + 1}/${EX.length}` });
+        const last = i === EX.length - 1;
         if (!(last && r === rounds - 1)) steps.push({ kind: 'rest', n: last ? 'Rundenpause' : 'Pause', sec: last ? 75 : rest + (hold ? 10 : 0), label: last ? `Runde ${r + 1} geschafft!` : 'Kurz durchatmen' });
       });
     }
@@ -1069,24 +1184,36 @@ function buildSteps(wo, wk) {
     }
     steps.push({ kind: 'warm', n: 'Locker auslaufen', sec: cool + Math.max(0, left), anim: 'march', cues: ['Puls langsam runterkommen lassen'], label: 'Abschluss' });
   } else if (wo.type === 'hiit') {
-    // 3 Min. aufwärmen, dann Runden aus 40/20 (Einsteiger 30/30), 2 Min. auslaufen
-    const work = lv ? 40 : 30, rest = lv ? 20 : 30, n = Math.max(6, Math.round((wo.min * 60 - 300) / (work + rest)));
+    // 3 Min. aufwärmen, dann je nach Format (Zirkel / Tabata / Pyramide), 2 Min. auslaufen
+    const EX = hiitPick(wk, di), fmt = woVar(wo, wk, di), budget = wo.min * 60 - 300;
     steps.push({ kind: 'warm', n: 'Locker aufwärmen', sec: 180, anim: 'march', cues: ['Marschieren, Arme kreisen', 'Puls langsam steigern'], label: 'Aufwärmen' });
-    for (let i = 0; i < n; i++) {
-      const [nm, an, cues] = HIIT_EX[i % HIIT_EX.length];
-      steps.push({ kind: 'work', n: nm, sec: work, anim: an, cues, target: `${work} Sek. Vollgas – so viel wie sauber geht`, label: `Intervall ${i + 1}/${n}`, fast: true });
-      if (i < n - 1) steps.push({ kind: 'rest', n: 'Pause', sec: rest, label: 'Durchatmen' });
+    const plan = []; // [Übung, Belastung, Pause]
+    if (fmt === 1) { // Tabata: Blöcke à 8 Intervalle mit 2 Übungen im Wechsel
+      const work = 20, rest = lv ? 10 : 20, blocks = Math.max(2, Math.min(4, Math.floor(budget / (8 * (work + rest) + 60))));
+      for (let b = 0; b < blocks; b++) for (let i = 0; i < 8; i++) plan.push([EX[(b * 2 + i % 2) % EX.length], work, i === 7 ? 60 : rest, `Block ${b + 1}/${blocks} · ${i + 1}/8`]);
+    } else if (fmt === 2) { // Pyramide 20-30-45-30-20
+      const P = [20, 30, 45, 30, 20]; let k = 0, used = 0;
+      while (used < budget && k < 40) { const w = P[k % P.length], r = Math.round(w / 2) + (lv ? 0 : 10); plan.push([EX[k % EX.length], w, r, `Stufe ${k % P.length + 1}/5 · Runde ${Math.floor(k / P.length) + 1}`]); used += w + r; k++; }
+    } else { // Zirkel 40/20 (Einsteiger 30/30)
+      const work = lv ? 40 : 30, rest = lv ? 20 : 30, n = Math.max(6, Math.round(budget / (work + rest)));
+      for (let i = 0; i < n; i++) plan.push([EX[i % EX.length], work, i % EX.length === EX.length - 1 ? rest + 30 : rest, `Intervall ${i + 1}/${n}`]);
     }
-    steps.push({ kind: 'warm', n: 'Auslaufen & Dehnen', sec: 120, anim: 'arms', cues: ['Puls kommt langsam runter'], label: 'Abschluss' });
-  } else if (wo.type === 'pilates') {
-    const rounds = wo.min >= 25 ? 2 : 1;
-    for (let r = 0; r < rounds; r++) PILATES_EX.forEach(([nm, sec, an, cues], i) => {
-      steps.push({ kind: 'work', n: nm, sec: lv ? sec + 15 : sec, anim: an, cues, target: 'langsam & kontrolliert', label: `Runde ${r + 1}/${rounds} · Übung ${i + 1}/${PILATES_EX.length}` });
-      if (!(r === rounds - 1 && i === PILATES_EX.length - 1)) steps.push({ kind: 'rest', n: 'Kurz lösen', sec: 15, label: 'Übergang' });
+    plan.forEach(([e, w, r, lab], i) => {
+      steps.push({ kind: 'work', n: e[lv], sec: w, anim: e[2], cues: e[3], target: `${w} Sek. Vollgas – so viel wie sauber geht`, label: `${HIIT_FMT[fmt].n} · ${lab}`, fast: true });
+      if (i < plan.length - 1) steps.push({ kind: 'rest', n: r >= 60 ? 'Blockpause' : 'Pause', sec: r, label: 'Durchatmen' });
+    });
+    steps.push({ kind: 'warm', n: 'Auslaufen & Dehnen', sec: 120, anim: 'fold', cues: ['Puls kommt langsam runter'], label: 'Abschluss' });
+  } else if (wo.type === 'pilates' || wo.type === 'mobil') {
+    const EX = ses.ex, pil = wo.type === 'pilates', gap = pil ? 15 : 10;
+    const one = EX.reduce((a, e) => a + e[1] + (pil && lv ? 15 : 0) + gap, 0);
+    const rounds = Math.max(1, Math.min(3, Math.round(wo.min * 60 / one)));
+    for (let r = 0; r < rounds; r++) EX.forEach(([nm, sec, an, cues, nmF, anF], i) => {
+      steps.push({ kind: 'work', n: lv && nmF ? nmF : nm, sec: sec + (pil && lv ? 15 : 0), anim: lv && anF ? anF : an, cues, target: pil ? 'langsam & kontrolliert' : 'ruhig atmen, nicht federn', label: `${ses.n.split(' · ')[1]} · Runde ${r + 1}/${rounds} · ${i + 1}/${EX.length}` });
+      if (!(r === rounds - 1 && i === EX.length - 1)) steps.push({ kind: 'rest', n: 'Kurz lösen', sec: gap, label: 'Übergang' });
     });
   } else {
     const W = WORKOUTS[wo.type];
-    steps.push({ kind: 'work', n: W.n, sec: wo.min * 60, anim: wo.type === 'mobil' ? 'arms' : 'march', cues: [W.desc], label: W.sport ? 'Sport' : 'Ausdauer', long: true });
+    steps.push({ kind: 'work', n: W.n, sec: wo.min * 60, anim: 'march', cues: [W.desc], label: W.sport ? 'Sport' : 'Ausdauer', long: true });
   }
   return steps;
 }
@@ -1127,16 +1254,48 @@ function chosenVoice() {
   return all.find(v => voiceKey(v) === saved) || all.find(v => v.name === saved) || null;
 }
 const voiceRate = () => Number(localStorage.getItem('fitplan_rate')) || 0.95;
-function speak(text) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
+function speakTTS(text, done) {
+  if (!('speechSynthesis' in window)) { if (done) done(); return; }
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'de-DE'; u.rate = voiceRate(); u.pitch = 1.0;
   const v = chosenVoice();
   if (v) { u.voice = v; u.lang = v.lang; }
+  if (done) { u.onend = done; u.onerror = done; }
   speechSynthesis.speak(u);
 }
-function say(text) { if (RUN && RUN.sound) speak(text); }
+/* Leo-Stimme: fertig aufgenommene Ansagen (natürliche Stimme), einmalig geladen und offline gespeichert.
+   Fehlt ein Satz, springt die Handy-Stimme ein. */
+const LEO_VOICE = 'voice/ingrid-2.json';
+let voiceClips = null, voiceLoading = null, vAudio = null, vQueue = [], vGen = 0;
+const useLeoVoice = () => (localStorage.getItem('fitplan_voice') || 'leo') === 'leo';
+const vHash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+function loadVoice() {
+  if (voiceClips || voiceLoading || !useLeoVoice()) return voiceLoading;
+  voiceLoading = fetch(LEO_VOICE).then(r => r.ok ? r.json() : null).then(j => { voiceClips = j; return j; }).catch(() => null).finally(() => { voiceLoading = null; });
+  return voiceLoading;
+}
+function speak(parts) {
+  parts = (Array.isArray(parts) ? parts : [parts]).map(p => String(p || '').trim()).filter(Boolean);
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (vAudio) { vAudio.onended = null; vAudio.pause(); }
+  const gen = ++vGen;
+  if (!useLeoVoice()) { speakTTS(parts.join(' ')); return; }
+  vQueue = parts;
+  const go = () => { if (gen === vGen) vNext(gen); };
+  if (voiceClips) go(); else (loadVoice() || Promise.resolve()).then(go);
+}
+function vNext(gen) {
+  if (gen !== vGen) return;
+  const p = vQueue.shift(); if (p == null) return;
+  const clip = voiceClips && voiceClips[vHash(p)];
+  if (!clip) { speakTTS(p, () => vNext(gen)); return; }
+  vAudio = vAudio || new Audio();
+  vAudio.src = 'data:audio/mpeg;base64,' + clip;
+  vAudio.playbackRate = voiceRate() / 0.95;
+  vAudio.onended = () => setTimeout(() => vNext(gen), 120);
+  vAudio.play().catch(() => speakTTS(p, () => vNext(gen)));
+}
+function say(parts) { if (RUN && RUN.sound) speak(parts); }
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (tab === 'profil' && !RUN) render(); };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const CHEER = {
@@ -1148,18 +1307,19 @@ const CHEER = {
   done: ['Geschafft! Ich bin richtig stolz auf dich.', 'Fertig! Das war ein super Training.', 'Geschafft! Jeder Schritt bringt dich deinem Ziel näher.'],
 };
 function voiceCard() {
-  const vs = germanVoices(), saved = localStorage.getItem('fitplan_voice') || 'system', rate = voiceRate();
+  const vs = germanVoices(), saved = localStorage.getItem('fitplan_voice') || 'leo', rate = voiceRate();
   return `<div class="card"><h2>🗣️ Stimme fürs Training</h2>
     <div class="row voicerow">
       <select id="voiceSel">
-        <option value="system" ${saved === 'system' ? 'selected' : ''}>Handy-Stimme (empfohlen)</option>
+        <option value="leo" ${saved === 'leo' ? 'selected' : ''}>🐆 Leo-Stimme (natürlich, empfohlen)</option>
+        <option value="system" ${saved === 'system' ? 'selected' : ''}>Handy-Stimme</option>
         <option value="auto" ${saved === 'auto' ? 'selected' : ''}>Automatisch: Frauenstimme</option>
         ${[...vs].sort((a, b) => voiceScore(b) - voiceScore(a)).map((v, i) => `<option value="${voiceKey(v)}" ${saved === voiceKey(v) ? 'selected' : ''}>${i + 1}. ${v.name}${v.localService === false ? ' (online)' : ''}</option>`).join('')}
       </select>
       <select id="rateSel">${[[0.85, 'ruhig'], [0.95, 'normal'], [1.05, 'flott']].map(([r, l]) => `<option value="${r}" ${Math.abs(rate - r) < 0.01 ? 'selected' : ''}>Tempo: ${l}</option>`).join('')}</select>
       <button class="btn" data-act="voiceTest">▶ Probe hören</button>
     </div>
-    <p class="small muted" style="margin-bottom:0"><b>Tipp:</b> Am schönsten klingt meist „Handy-Stimme“ – dann gilt die Stimme, die du in den Handy-Einstellungen ausgewählt hast. Natürlichere Stimmen gibt es kostenlos zum Download:<br>
+    <p class="small muted" style="margin-bottom:0"><b>Leo-Stimme:</b> fertig aufgenommene, natürliche Ansagen – werden beim ersten Training einmalig geladen (ca. 4 MB) und funktionieren danach auch offline. Alternativ die Stimme deines Handys:<br>
     <b>iPhone:</b> Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → z. B. „Anna (Erweitert)“ oder „Helena (Premium)“ laden.<br>
     <b>Android (z. B. Pixel):</b> Einstellungen → System → Sprachen → Sprachausgabe → ⚙️ bei „Sprachdienste von Google“ → Sprachdaten installieren → Deutsch (Deutschland) → Stimme wählen. Danach Chrome unter Einstellungen → Apps → Chrome → „Beenden erzwingen“, damit die neue Stimme geladen wird.</p></div>`;
 }
@@ -1171,10 +1331,10 @@ document.addEventListener('visibilitychange', () => { if (RUN && !RUN.finished &
 
 function startRun(wk, di) {
   const wo = ensureWo(wk)[di];
-  RUN = { wk, di, wo, steps: buildSteps(wo, wk), i: 0, left: 0, paused: false, sound: localStorage.getItem('fitplan_sound') !== '0', finished: false, startedAt: Date.now() };
+  RUN = { wk, di, wo, steps: buildSteps(wo, wk, di), i: 0, left: 0, paused: false, sound: localStorage.getItem('fitplan_sound') !== '0', finished: false, startedAt: Date.now() };
   // Ton & Sprache müssen durch einen Tipp freigeschaltet werden (iOS)
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* egal */ }
-  keepAwake();
+  keepAwake(); loadVoice();
   document.body.classList.add('running');
   enterStep(0);
   RUN.timer = setInterval(tick, 250);
@@ -1184,9 +1344,12 @@ function enterStep(i) {
   const st = RUN.steps[i], nx = RUN.steps[i + 1];
   let text;
   const dur = st.sec >= 120 ? Math.round(st.sec / 60) + ' Minuten' : st.sec + ' Sekunden';
-  if (st.kind === 'rest') text = `${st.n === 'Rundenpause' ? pick(CHEER.round) : pick(CHEER.rest)} ${nx ? 'Als Nächstes: ' + nx.n + '.' : ''}`;
-  else if (i === 0) text = `Hallo! Schön, dass du da bist. Wir starten mit: ${st.n}. ${dur}. ${pick(CHEER.start)}`;
-  else text = `${st.n}. ${dur}. ${st.kind === 'work' ? pick(CHEER.start) : ''}`;
+  // ganze Sätze (klingen mit der Leo-Stimme flüssiger als einzelne Satzbrocken)
+  if (st.manual) text = [i === 0 ? 'Hallo, schön, dass du da bist! Wir starten mit:' : '', `${st.n} – ${st.reps} Wiederholungen.`, pick(CHEER.start)];
+  else if (st.kind === 'rest') text = [st.n === 'Rundenpause' ? pick(CHEER.round) : pick(CHEER.rest), nx ? `Als Nächstes: ${nx.n}.` : ''];
+  else if (i === 0 && st.sec >= 600) text = ['Hallo, schön, dass du da bist! Wir starten mit:', `${st.n}.`, `${Math.round(st.sec / 60)} Minuten.`, pick(CHEER.start)];
+  else if (i === 0) text = ['Hallo, schön, dass du da bist! Wir starten mit:', `${st.n} – ${dur} lang.`, pick(CHEER.start)];
+  else text = [`${st.n} – ${dur} lang.`, st.kind === 'work' ? pick(CHEER.start) : ''];
   say(text);
   vibrate(st.kind === 'rest' ? [80] : [120, 60, 120]);
   renderRunner();
@@ -1194,8 +1357,9 @@ function enterStep(i) {
 function tick() {
   if (!RUN || RUN.paused || RUN.finished) return;
   const now = Date.now(), dt = (now - RUN.last) / 1000; RUN.last = now;
-  const prev = RUN.left; RUN.left -= dt;
   const st = RUN.steps[RUN.i];
+  if (st.manual) { updateClock(); return; } // Wiederholungen: läuft, bis „Geschafft“ getippt wird
+  const prev = RUN.left; RUN.left -= dt;
   // Countdown-Pieptöne bei 3-2-1
   for (const s of [3, 2, 1]) if (prev > s && RUN.left <= s && st.sec > 8) beep(s === 1 ? 660 : 520);
   // Bei langen Einheiten: Halbzeit und Restzeit ansagen
@@ -1215,9 +1379,14 @@ function tick() {
   updateClock();
 }
 function finishRun() {
-  RUN.finished = true; clearInterval(RUN.timer);
-  const wo = S.workouts[RUN.wk][RUN.di]; wo.done = true; save();
-  say(pick(CHEER.done)); vibrate([200, 100, 200, 100, 300]);
+  RUN.finished = true; clearInterval(RUN.timer); RUN.endedAt = Date.now();
+  const wo = S.workouts[RUN.wk][RUN.di]; wo.done = true;
+  if (RUN.steps.some(s => s.manual)) { // Bestzeit je Leo-Workout merken (persönlich)
+    const key = 'leo' + woVar(wo, RUN.wk, RUN.di) + '_' + leoLv(), t = Math.round((RUN.endedAt - RUN.startedAt) / 1000);
+    S.best = S.best || {}; RUN.prevBest = S.best[key]; if (!S.best[key] || t < S.best[key]) S.best[key] = t;
+  }
+  save();
+  say(pick(CHEER.done)); vibrate([200, 100, 200, 100, 300]); setTimeout(() => celebrate(), 300);
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   renderRunner();
 }
@@ -1233,6 +1402,7 @@ function stopRun() {
 function updateClock() {
   const st = RUN.steps[RUN.i], el = $('#runner');
   if (!el) return;
+  if (st.manual) { el.querySelector('.t').textContent = fmtClock((Date.now() - RUN.startedAt) / 1000); return; }
   el.querySelector('.t').textContent = fmtClock(RUN.left);
   const C = 2 * Math.PI * 84;
   el.querySelector('.fg').style.strokeDashoffset = String(C * (1 - Math.max(0, RUN.left) / st.sec));
@@ -1245,8 +1415,10 @@ function renderRunner() {
     const mins = Math.round((Date.now() - RUN.startedAt) / 60000);
     el.className = 'runner';
     el.innerHTML = `<div class="done"><div class="big">🏆</div><h2>Geschafft!</h2>
-      <p>${W.n} · ${mins} Min. · ca. ${num(woKcal(RUN.wo, currentWeight()))} kcal</p>
+      <p>${woTitle(RUN.wo, RUN.wk, RUN.di)} · ${mins} Min. · ca. ${num(woKcal(RUN.wo, currentWeight()))} kcal</p>
+      ${RUN.steps.some(s => s.manual) ? `<p style="font-size:1.6rem;margin:6px 0">⏱ ${fmtClock((RUN.endedAt - RUN.startedAt) / 1000)}</p><p class="small muted">Deine Zeit${RUN.prevBest ? ` · Bestzeit bisher ${fmtClock(RUN.prevBest)}` : ''} – schlag sie beim nächsten Mal!</p>` : ''}
       <p class="muted small">Die Einheit ist als erledigt markiert. Trink etwas Wasser – und sei stolz auf dich! 💪</p>
+      ${RUN.wo.type === 'leo' ? leoFeedback() : ''}
       <button class="btn primary" data-act="runClose" style="min-height:52px;min-width:160px">Fertig</button></div>`;
     return;
   }
@@ -1263,8 +1435,11 @@ function renderRunner() {
     <h2>${st.kind === 'rest' ? (nx ? 'Gleich: ' + nx.n : st.n) : st.n}</h2>
     ${st.target ? `<div class="target">${st.target}</div>` : st.kind === 'rest' ? `<div class="target">${st.label}</div>` : ''}
     ${st.kind === 'rest' ? (nx && nx.anim ? animSvg(nx.anim) : '') : (st.anim ? animSvg(st.anim) : '')}
-    <div class="clock"><svg viewBox="0 0 190 190"><circle class="bg" cx="95" cy="95" r="84"/><circle class="fg" cx="95" cy="95" r="84" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - RUN.left / st.sec)}"/></svg><div class="t">${fmtClock(RUN.left)}</div></div>
+    <div class="clock"><svg viewBox="0 0 190 190"><circle class="bg" cx="95" cy="95" r="84"/><circle class="fg" cx="95" cy="95" r="84" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - RUN.left / st.sec)}"/></svg><div class="t">${fmtClock(st.manual ? (Date.now() - RUN.startedAt) / 1000 : RUN.left)}</div></div>
     ${st.kind !== 'rest' && st.cues ? `<ul class="cues">${st.cues.map(c => `<li>${c}</li>`).join('')}</ul>` : ''}
+    ${st.manual ? `<button class="btn primary done-btn" data-act="runNext">✓ Geschafft – weiter</button>` : ''}
+    ${st.howto ? `<details class="howto" ${RUN.howOpen ? 'open' : ''}><summary>📋 So geht's</summary><ol>${st.so.map(x => `<li>${x}</li>`).join('')}</ol><ul class="cues">${st.tip.map(x => `<li>💡 ${x}</li>`).join('')}</ul>${st.need ? `<p class="small">🧰 ${st.need}</p>` : ''}</details>` : ''}
+    ${st.kind === 'rest' && nx && nx.howto ? `<div class="howto"><b>So geht's:</b><ol>${nx.so.map(x => `<li>${x}</li>`).join('')}</ol></div>` : ''}
     ${st.q ? `<div class="vid"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(st.q)}" target="_blank" rel="noopener">▶ Video-Beispiele ansehen (YouTube)</a></div>` : ''}
     ${st.kind !== 'rest' && nx ? `<div class="next">Als Nächstes: ${nx.kind === 'rest' ? (RUN.steps[RUN.i + 2] ? RUN.steps[RUN.i + 2].n : 'Pause') : nx.n}</div>` : ''}
     <div class="ctrl">
@@ -1305,6 +1480,7 @@ const startBtn = (wk, di, wo) => wo.type === 'ruhe' || WORKOUTS[wo.type].sport ?
   `<button class="btn primary" data-act="runStart" data-wk="${wk}" data-d="${di}">▶ ${wo.done ? 'Nochmal trainieren' : 'Training starten'}</button>`;
 
 function vTraining() {
+  setTimeout(loadVoice, 800); // Leo-Stimme schon vorab laden
   const wos = ensureWo(week), w = currentWeight(), ti = week === weekKey(new Date()) ? todayIdx() : -1;
   const active = wos.filter(x => x.type !== 'ruhe'), acts = actsOfWeek(week);
   const mins = active.reduce((a, x) => a + Number(x.min), 0) + acts.reduce((a, x) => a + x.min, 0);
@@ -1323,10 +1499,11 @@ function vTraining() {
     <div class="row no-print" style="margin-top:10px">
       <button class="btn" data-act="regenWo">🔁 Woche neu aus Profil erstellen</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
+      <button class="btn" data-ics="training">📅 In Kalender (mit Erinnerung)</button>
     </div>
     <p class="small muted" style="margin-bottom:0">Ziel laut WHO: mind. 150 Min. moderate Bewegung pro Woche plus 2× Kraft. Ausdauer-Einheiten werden alle 2 Wochen automatisch um 5 Min. länger.</p>
   </div>
-  ${wos.map((wo, di) => {
+  <div class="pc2">${wos.map((wo, di) => {
     const W = WORKOUTS[wo.type];
     return `<div class="card ${di === ti ? 'today' : ''}">
       <div class="wo-head">
@@ -1336,11 +1513,12 @@ function vTraining() {
         <span class="small muted">≈ ${num(woKcal(wo, w))} kcal</span>
         <label class="row right"><input type="checkbox" class="check" data-act="wodone" data-wk="${week}" data-d="${di}" ${wo.done ? 'checked' : ''}> erledigt</label>` : ''}
       </div>
+      ${VARIANTS[wo.type] ? `<div class="wovar">${varSelect(week, di, wo)}</div>` : ''}
       <p class="small muted" style="margin:6px 0 0">${W.desc}</p>
       ${wo.type !== 'ruhe' ? `<div style="margin-top:8px">${startBtn(week, di, wo)}</div>` : ''}
-      ${wo.type === 'kraft' ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week)}</details>` : ''}
+      ${hasGuide(wo.type) ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week, wo, di)}</details>` : ''}
     </div>`;
-  }).join('')}
+  }).join('')}</div>
   ${actsCard(week)}`;
 }
 
@@ -1512,6 +1690,18 @@ const PSECS = [
   ['voice', '🗣️', 'Stimme fürs Training', () => (localStorage.getItem('fitplan_voice') || 'system') === 'system' ? 'Handy-Stimme' : 'eigene Auswahl'],
   ['data', '💾', 'Daten & Backup', () => 'Backup speichern / laden'],
 ];
+// Profilbild (eigenes Foto) bzw. Anfangsbuchstabe / Leopard
+const avatar = p => p && safeImg(p.pic) ? `<img class="pav" src="${p.pic}" alt="">` : `<span class="pav">${p && p.name ? [...p.name.trim()][0].toUpperCase() : '🐆'}</span>`;
+document.addEventListener('change', e => {
+  if (e.target.id !== 'picIn' || !e.target.files[0] || !S.profile) return;
+  const img = new Image(), url = URL.createObjectURL(e.target.files[0]);
+  img.onload = () => {
+    const z0 = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 160;
+    c.getContext('2d').drawImage(img, (img.width - z0) / 2, (img.height - z0) / 2, z0, z0, 0, 0, 160, 160); URL.revokeObjectURL(url);
+    S.profile.pic = c.toDataURL('image/jpeg', 0.8); save(); render(); toast('📷 Profilbild gespeichert.');
+  };
+  img.src = url;
+});
 function profileHead(mode) {
   if (mode === 'all') return '<img class="welcomelogo" src="images/logo-leo.jpg" alt="Leo"><p class="tagline">werde ein geschmeidiger Leopard</p><h1 style="text-align:center">Willkommen bei Leo!</h1>';
   if (mode === 'menu') return `<h1>⚙️ Einstellungen</h1>`;
@@ -1522,7 +1712,7 @@ function settingsMenu() {
   let sub = k => { try { return PSECS.find(x => x[0] === k)[3](); } catch (e) { return ''; } };
   const group = (title, keys) => `<div class="smenu"><div class="smh">${title}</div>${keys.map(k => { const s = PSECS.find(x => x[0] === k);
     return `<button class="smi" data-act="psec" data-k="${k}"><span class="smic">${s[1]}</span><span class="smt"><b>${s[2]}</b><span>${sub(k)}</span></span><span class="smc">›</span></button>`; }).join('')}</div>`;
-  return `<div class="profchip"><span class="pav">${(S.profile.name || '🙂').slice(0, 1).toUpperCase()}</span><div><b>${S.profile.name || 'Mein Profil'}</b><div class="small muted">${num(calc().target)} kcal/Tag · BMI ${num(calc().bmi, 1)}</div></div></div>
+  return `<div class="profchip"><label class="pavwrap" title="Profilbild ändern">${avatar(S.profile)}<span class="pavcam">📷</span><input type="file" accept="image/*" id="picIn" hidden></label><div><b>${S.profile.name || 'Mein Profil'}</b><div class="small muted">${num(calc().target)} kcal/Tag · BMI ${num(calc().bmi, 1)}</div></div></div>
     ${group('Ich', ['me', 'train', 'supp', 'health'])}
     ${group('Essen & Planung', ['food', 'feast', 'packs'])}
     ${group('App', ['share', 'voice', 'data'])}`;
@@ -1591,6 +1781,11 @@ function vProfil() {
         <label class="f">Lieblings-Ausdauersport ${sel('cardio', [['gehen', '🚶 Zügiges Gehen'], ['rad', '🚴 Radfahren / Ergometer'], ['schwimmen', '🏊 Schwimmen'], ['cardio', '🏃 Laufen / Crosstrainer']], p.cardio)}</label>
         <label class="f">HIIT 1× pro Woche ${sel('hiit', [['0', 'Nein'], ['1', 'Ja – kurz & intensiv 🔥']], p.hiit ? '1' : '0')}</label>
         <label class="f">Pilates 1× pro Woche ${sel('pil', [['0', 'Nein'], ['1', 'Ja – Rumpf & Haltung 🤸']], p.pilates ? '1' : '0')}</label>
+        <label class="f">Athletik & Prävention 1× pro Woche ${sel('ath', [['0', 'Nein'], ['1', 'Ja – Sprungkraft, Knie & Schulter 🦘']], p.athletik ? '1' : '0')}</label>
+        <label class="f">Mobilität & Yoga an einem Ruhetag ${sel('mob', [['0', 'Nein'], ['1', 'Ja – aktive Erholung 🧘']], p.mobil ? '1' : '0')}</label>
+        <label class="f">Krafttraining ${sel('ks', [['leo', '🐆 Leo-Workout ohne Geräte (empfohlen)'], ['klassik', '💪 Klassisch mit Wasserflaschen (A/B/C)']], p.ks || 'leo')}</label>
+        <label class="f">Stufe Leo-Workout ${sel('bw', LEO_LEVELS.map((l, i) => [String(i), l]), String(p.bw != null ? p.bw : p.level === 'fort' ? 1 : 0))}</label>
+        <label class="f">Übliche Trainingszeit (für Kalender-Erinnerung) <input type="time" name="ttime" value="${p.trainTime || '18:00'}"></label>
       </div>
       <h3 style="margin-top:14px">🏐 Feste Sporttermine</h3>
       <p class="small muted">Zählen als Trainingstage – Kraft & Ausdauer werden auf die übrigen Tage verteilt.</p>
@@ -1611,8 +1806,9 @@ function vProfil() {
   <div class="card${sx('data')}"><h2>Daten & Backup</h2><div class="row">
     ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
     <label class="btn">⬆️ Backup laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+    <button class="btn" data-act="showErrors">⚠️ Fehlerbericht</button>
     ${S.profile ? '<button class="btn danger" data-act="reset">Alles löschen</button>' : ''}
-  </div><p class="small muted" style="margin-bottom:0">Daten werden nur auf diesem Gerät gespeichert. Mit „Backup speichern“ und „Backup laden“ kannst du deine Daten z. B. vom PC aufs Handy übertragen.</p></div>`;
+  </div><p class="small muted" style="margin-bottom:0">Das Backup enthält alle Daten inkl. Fortschrittsfotos. Letzte Sicherung: <b>${localStorage.getItem('fitplan_lastbackup') ? dm(parse(localStorage.getItem('fitplan_lastbackup'))) + parse(localStorage.getItem('fitplan_lastbackup')).getFullYear() : 'noch keine'}</b> – Leo erinnert dich monatlich. „Fehlerbericht“ zeigt aufgetretene Fehler zum Weitergeben.</p></div>`;
 }
 
 /* ---------- Seiten aus dem ☰-Menü ---------- */
@@ -1655,7 +1851,7 @@ function rbGrid() {
       <button class="rimg" data-act="recipeView" data-id="${r.id}">${thumb(r, 'gimg')}</button>
       <button class="rstar ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}" aria-label="Favorit">${S.fav[r.id] ? '★' : '☆'}</button>
       <button class="rtxt" data-act="recipeView" data-id="${r.id}"><span class="gn">${r.n}</span>
-        <span class="gk">${num(nut(r).k)} kcal${r.cake ? '/Stück' : ''} · ${r.min} Min.${r.veg ? ' · 🌱' : ''}${TM_STEPS[r.id] ? ' · TM' : ''}</span></button></div>`).join('') || '<p class="small muted">Nichts gefunden – andere Suche oder Filter probieren.</p>'}</div>
+        <span class="gk">${num(nut(r).k)} kcal${r.cake ? '/Stück' : ''} · ${r.min} Min.${r.veg ? ' · 🌱' : ''}${TM_STEPS[r.id] ? ' · TM' : ''}</span></button></div>`).join('') || emptyBox('Nichts gefunden', 'Andere Suche oder Filter probieren – oder ein eigenes Rezept anlegen.', '🔍')}</div>
     ${list.length > shown.length ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="rbmore">Weitere ${Math.min(40, list.length - shown.length)} anzeigen</button></div>` : ''}`;
 }
 const vRezepte = () => `<div class="card rbbar">
@@ -1664,6 +1860,7 @@ const vRezepte = () => `<div class="card rbbar">
     <div class="chips rbchips rbthemes"><button class="chipbtn ${!RB.theme ? 'on' : ''}" data-act="rbtheme" data-k="">✨ Alle Themen</button>${RB_THEMES.map(([k, l]) => `<button class="chipbtn ${RB.theme === k ? 'on' : ''}" data-act="rbtheme" data-k="${k}">${l}</button>`).join('')}</div>
     <div class="row" style="gap:8px;margin-top:8px"><select id="rbflt" style="flex:1">${RB_FLT.map(([k, l]) => `<option value="${k}" ${RB.flt === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn ${RB.fav ? 'on' : ''}" data-act="rbfav">⭐ Nur Favoriten</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="myNew">＋ Eigenes Rezept anlegen</button></div>
   </div>
   <p class="small muted">⭐ Favoriten werden <b>deutlich öfter</b> eingeplant (ein paar Favoriten → fast jede Woche einer), 🚫 ausgeschlossene gar nicht mehr. Antippen öffnet das Rezept. Neu gesetzte Favoriten wirken ab der nächsten neu gewürfelten Woche.</p>
   <div id="rbgrid">${rbGrid()}</div>`;
@@ -1694,7 +1891,7 @@ const genussTips = () => `<div class="card gtips"><h2>💡 Genießen ohne schlec
 const vFeste = () => `${vFeasts()}${genussCard()}${genussTips()}`;
 const vHaushalt = () => `${syncCard()}${myDevicesCard()}`;
 const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil,
-  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt };
+  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager() };
 // Untere Leiste: die täglichen Bereiche, jeweils mit eigener dezenter Farbe
 const TABS = [['heute', 'Heute', '🏠', '#a8ee0c'], ['ernaehrung', 'Essen', '🥗', '#a8ee0c'], ['einkauf', 'Einkauf', '🛒', '#a8ee0c'], ['training', 'Training', '💪', '#a8ee0c'], ['fortschritt', 'Verlauf', '📈', '#a8ee0c']];
 // ☰-Menü: seltener genutzte Bereiche (Platz für Erweiterungen)
@@ -1702,6 +1899,7 @@ const DRAWER = [
   ['zyklus', '🌸', 'Zyklus', '#e8789f', () => isWoman()],
   ['gesundheit', '❤️', 'Gesundheit', '#a8ee0c', () => true],
   ['arzt', '🩺', 'Arzttermine & Impfungen', '#a8ee0c', () => true],
+  ['lager', '🧊', 'Kühlschrank & Vorrat', '#a8ee0c', () => true],
   ['rezepte', '📖', 'Rezeptbuch', '#a8ee0c', () => true],
   ['feste', '🎉', 'Genusstage & Feiern', '#a8ee0c', () => true],
   ['haushalt', '👥', 'Haushalt & Geräte', '#a8ee0c', () => true],
@@ -1711,11 +1909,12 @@ const pageColor = () => (TABS.find(t => t[0] === tab) || DRAWER.find(d => d[0] =
 function drawerHtml() {
   const p = S.profile, F = window.FPSync;
   return `<div class="dpanel" role="dialog" aria-label="Menü"><img class="dlogo" src="images/logo-leo.jpg" alt="Leo"><div class="dtag" style="text-align:center;padding-bottom:12px">werde ein geschmeidiger Leopard</div>
-    <div class="dhead"><span class="pav">${p ? (p.name || '🙂').slice(0, 1).toUpperCase() : '🙂'}</span><div><b>${p ? p.name || 'Mein Profil' : 'Leo'}</b>
+    <div class="dhead">${avatar(p)}<div><b>${p ? p.name || 'Mein Profil' : 'Leo'}</b>
       <div class="small muted">${F && F.code ? '👥 Haushalt verbunden' : 'kein Haushalt verbunden'}</div></div></div>
     <div class="dsec">Mehr Bereiche</div>
     ${DRAWER.filter(d => d[4]()).map(([k, i, n, c]) => `<button class="ditem ${tab === k ? 'on' : ''}" data-tab="${k}" style="--c:${c}"><span class="dic">${i}</span>${n}</button>`).join('')}
-    <div class="dfoot"><button class="ditem" data-act="gosettings" style="--c:#a8ee0c"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
+    <div class="dfoot"><button class="ditem" data-theme style="--c:#a8ee0c"><span class="dic">${document.documentElement.classList.contains('light') ? '🌙' : '☀️'}</span>${document.documentElement.classList.contains('light') ? 'Dunkles Design' : 'Helles Design'}</button>
+      <button class="ditem" data-act="gosettings" style="--c:#a8ee0c"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
 }
 function openDrawer(open) {
   const d = $('#drawer'); if (open) d.innerHTML = drawerHtml();
@@ -1809,29 +2008,56 @@ function openRecipe(ctx) {
 function closeModal() { $('#modal').classList.add('hidden'); document.body.classList.remove('noscroll'); modalCtx = null; }
 
 // Eigenes Frühstück anlegen (Zutaten aus der Nährwert-Datenbank, damit Kalorien & Einkaufsliste stimmen)
-function openMyBreakfast() {
+const openMyBreakfast = () => openMyRecipe('fruehstueck');
+// Eigenes Rezept für alle Mahlzeiten (Zutaten aus der Nährwert-Datenbank, damit Kalorien & Einkaufsliste stimmen)
+const MY_TYPES = [['fruehstueck', '🌅 Frühstück'], ['mittag', '🍽️ Mittagessen'], ['abend', '🌙 Abendessen'], ['snack', '🍎 Snack']];
+let myImg = '';
+function openMyRecipe(type = 'mittag') {
+  myImg = '';
   const opts = '<option value="">– Zutat wählen –</option>' + Object.entries(ING).sort((a, b) => a[1].n.localeCompare(b[1].n, 'de'))
     .map(([k, i]) => `<option value="${k}">${i.n} (${i.u || 'g'})</option>`).join('');
-  const mine = (S.myRecipes || []).filter(r => r.t === 'fruehstueck');
+  const mine = S.myRecipes || [];
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
-    <div class="row spread"><h2 style="margin:0">🌅 Eigenes Frühstück</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
-    <p class="small muted">Menge für <b>1 Portion</b> angeben. Die App rechnet daraus Kalorien und Eiweiß, passt die Portion an dein Ziel an und setzt die Zutaten auf die Einkaufsliste.</p>
-    <form id="bform">
-      <label class="f">Name<input name="n" required maxlength="60" placeholder="z. B. Joghurt mit Beeren & Nüssen"></label>
-      ${[0, 1, 2, 3, 4, 5].map(i => `<div class="form-grid" style="grid-template-columns:2fr 1fr;margin-top:6px">
+  const row = i => `<div class="form-grid myrow${i >= 6 ? ' hid' : ''}" style="grid-template-columns:2fr 1fr;margin-top:6px">
         <select name="k${i}" aria-label="Zutat ${i + 1}">${opts}</select>
-        <input name="g${i}" type="number" min="1" max="1000" inputmode="numeric" placeholder="Menge" aria-label="Menge ${i + 1}"></div>`).join('')}
-      <label class="f" style="margin-top:8px">Zubereitungszeit (Min.)<input name="min" type="number" min="1" max="120" value="5" inputmode="numeric"></label>
-      <label class="f">Zubereitung (eine Zeile pro Schritt, optional)<textarea name="steps" rows="3"></textarea></label>
-      <div class="row" style="margin-top:10px"><button class="btn primary">💾 Speichern & als Lieblingsfrühstück wählen</button></div>
+        <input name="g${i}" type="number" min="1" max="3000" inputmode="numeric" placeholder="Menge" aria-label="Menge ${i + 1}"></div>`;
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">🏠 Eigenes Rezept</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <p class="small muted">Leo rechnet aus den Zutaten Kalorien und Eiweiß, passt die Portion an jedes Ziel im Haushalt an, plant das Rezept mit ein und setzt die Zutaten auf die Einkaufsliste. Es wird im Haushalt geteilt.</p>
+    <form id="bform">
+      <label class="f">Name<input name="n" required maxlength="60" placeholder="z. B. Omas Linseneintopf"></label>
+      <div class="form-grid" style="margin-top:6px"><label class="f">Mahlzeit<select name="t">${MY_TYPES.map(([k, l]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f">Zutaten reichen für … Portionen<input name="por" type="number" min="1" max="12" value="${type === 'fruehstueck' ? 1 : 2}" inputmode="numeric"></label></div>
+      <p class="small" style="margin:10px 0 0"><b>Zutaten</b> <span class="muted">(Gewürze, Salz & Öl kannst du weglassen)</span></p>
+      ${Array.from({ length: 14 }, (_, i) => row(i)).join('')}
+      <button type="button" class="btn" data-act="myMore" style="margin-top:6px">＋ weitere Zutat</button>
+      <div class="form-grid" style="margin-top:8px"><label class="f">Zubereitungszeit (Min.)<input name="min" type="number" min="1" max="240" value="${type === 'fruehstueck' ? 5 : 25}" inputmode="numeric"></label>
+        <label class="f">Foto (optional)<input type="file" accept="image/*" capture="environment" id="myPhoto"></label></div>
+      <div id="myPrev"></div>
+      <label class="f">Zubereitung (eine Zeile pro Schritt)<textarea name="steps" rows="4"></textarea></label>
+      <label class="row" style="margin-top:8px"><input type="checkbox" class="check" name="fav" checked> ⭐ als Favorit – wird regelmäßig eingeplant</label>
+      <div class="row" style="margin-top:10px"><button class="btn primary">💾 Rezept speichern</button></div>
     </form>
-    ${mine.length ? `<h3 style="margin-top:16px">Deine eigenen Frühstücke</h3>
-      <table class="t">${mine.map(r => `<tr><td>${esc(r.n)}</td><td class="n"><button class="btn" data-act="myDel" data-id="${r.id}">🗑️ Löschen</button></td></tr>`).join('')}</table>` : ''}
+    ${mine.length ? `<h3 style="margin-top:16px">Deine eigenen Rezepte</h3>
+      <table class="t">${mine.map(r => `<tr><td>${(MY_TYPES.find(m => m[0] === r.t) || ['', ''])[1].split(' ')[0]} ${esc(r.n)}</td><td class="n"><button class="btn" data-act="myDel" data-id="${r.id}">🗑️</button></td></tr>`).join('')}</table>` : ''}
   </div>`;
   $('#modal').classList.remove('hidden');
   document.body.classList.add('noscroll');
 }
+// Foto verkleinern (ca. 480 px, JPEG) – wird mit dem Rezept im Haushalt geteilt
+document.addEventListener('change', e => {
+  if (e.target.id !== 'myPhoto' || !e.target.files[0]) return;
+  const img = new Image(), url = URL.createObjectURL(e.target.files[0]);
+  img.onload = () => {
+    const s = Math.min(1, 480 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    myImg = c.toDataURL('image/jpeg', 0.72);
+    const p = $('#myPrev'); if (p) p.innerHTML = `<img src="${myImg}" alt="" style="max-width:140px;border-radius:10px;margin-top:6px">`;
+  };
+  img.src = url;
+});
+function safeImg(s) { return typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 400000 ? s : undefined; }
 // Müsli-/Haferflocken-Frühstücke für die Kurzauswahl; alle anderen über die Suche
 const isMuesli = r => /müsli|muesli|granola|porridge|oats|bircher/i.test(r.n) && !/drink|pancake/i.test(r.n);
 function breakfastList(q) {
@@ -1926,13 +2152,24 @@ document.addEventListener('click', async e => {
     }
     case 'eat': {
       const day = mealDay(parse(t.dataset.date));
-      day.eaten = day.eaten || {}; day.eaten[ty] = t.checked; save(); break;
+      day.eaten = day.eaten || {}; day.eaten[ty] = t.checked;
+      stockConsume(parse(t.dataset.date), ty, !t.checked); // Zutaten aus Kühlschrank/Vorrat abziehen bzw. zurückbuchen
+      save(); break;
     }
     case 'wodone': S.workouts[t.dataset.wk][di].done = t.checked; save(); break;
     case 'shop': {
-      const need = needs(period)[t.dataset.k] || 0;
+      const k = t.dataset.k, item = shopStatus(period).items.find(x => x.k === k), need = needs(period)[k] || 0;
       S.bought[period] = S.bought[period] || {};
-      S.bought[period][t.dataset.k] = t.checked ? need : 0;
+      // Gekauftes automatisch in Kühlschrank/Gefriertruhe/Vorrat einsortieren (und beim Zurückholen wieder heraus)
+      const s0 = stockOf(k), buy = s0 && s0.buy && s0.buy[period] || 0;
+      if (t.checked && item && item.missing > 0) {
+        stockPut(k, item.missing); const s = stockOf(k); if (s) { s.buy = s.buy || {}; s.buy[period] = (s.buy[period] || 0) + item.missing; }
+      } else if (!t.checked && buy) { stockPut(k, -buy); const s = stockOf(k); if (s && s.buy) delete s.buy[period]; }
+      if (!t.checked && item && item.stocked && !S.bought[period][k]) { // „Doch nicht da“: Lagerbestand verwerfen
+        const old = stockOf(k); if (old && !old.always) delete S.stock[k];
+        else if (old && old.always) { toast(`∞ ${ING[k].n} ist als „immer da“ markiert – im Lager änderbar.`); t.checked = true; }
+      }
+      S.bought[period][k] = t.checked ? need : 0;
       save(); break;
     }
     case 'skip': {
@@ -1945,6 +2182,16 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'runStart': startRun(t.dataset.wk, di); return;
+    case 'golager': go('lager'); return;
+    case 'leoFb': {
+      const d = Number(t.dataset.d), lv = Math.max(0, Math.min(2, leoLv() + d));
+      if (S.profile) S.profile.bw = lv;
+      for (const wk of Object.keys(S.workouts)) if (wk >= weekKey(new Date())) S.workouts[wk].forEach(w => { if (w.type === 'leo' && !w.done) w.min = leoMinutes(w.v || 0, lv); });
+      save();
+      toast(d > 0 ? `🔥 Stark! Ab jetzt Stufe „${LEO_LEVELS[lv]}“.` : d < 0 ? `👍 Kein Problem – ab jetzt Stufe „${LEO_LEVELS[lv]}“.` : '👍 Prima, die Stufe bleibt.');
+      const fb = document.querySelector('.leofb'); if (fb) fb.innerHTML = `<p>✅ Stufe: <b>${LEO_LEVELS[lv]}</b></p>`;
+      return;
+    }
     case 'syncCreate': await window.FPSync.create(); toast('👥 Haushalt erstellt – jetzt weitere Geräte einladen.'); return;
     case 'syncRetry': location.reload(); return;
     case 'syncLeave':
@@ -2029,18 +2276,30 @@ document.addEventListener('click', async e => {
       return;
     }
     case 'myDel': {
-      if (!confirm('Dieses eigene Frühstück löschen?')) return;
+      if (!confirm('Dieses eigene Rezept löschen?')) return;
       S.myRecipes = (S.myRecipes || []).filter(r => r.id !== t.dataset.id);
       if (S.profile && S.profile.breakfastId === t.dataset.id) setHH('breakfastId', 'f8');
-      resetFutureMeals(); save(); applyMyRecipes(); render(); openMyBreakfast(); toast('🗑️ Gelöscht.');
+      resetFutureMeals(); save(); applyMyRecipes(); render(); openMyRecipe(); toast('🗑️ Gelöscht.');
       return;
     }
+    case 'myMore': { const h = document.querySelector('.myrow.hid'); if (h) h.classList.remove('hid'); return; }
+    case 'myNew': openMyRecipe(t.dataset.t || 'mittag'); return;
     case 'export': {
-      const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
+      // Backup inkl. Fortschrittsfotos (liegen sonst nur auf diesem Gerät)
+      let photos = []; try { photos = await photoAll(); } catch (e) { /* keine Fotos */ }
+      const blob = new Blob([JSON.stringify(Object.assign({}, S, { _photos: photos }))], { type: 'application/json' });
+      const fn = `leo-backup-${iso(new Date())}.json`, file = new File([blob], fn, { type: 'application/json' });
+      localStorage.setItem('fitplan_lastbackup', iso(today()));
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+        try { await navigator.share({ files: [file], title: 'Leo-Backup' }); toast('💾 Backup erstellt.'); render(); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob); link.download = `fitplan-backup-${iso(new Date())}.json`; link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000); return;
+      link.href = URL.createObjectURL(blob); link.download = fn; link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      toast(`💾 Backup gespeichert${photos.length ? ` (inkl. ${photos.length} Fotos)` : ''}.`); render(); return;
     }
+    case 'backupLater': localStorage.setItem('fitplan_lastbackup_snooze', iso(addDays(today(), 7))); render(); return;
+    case 'showErrors': showErrors(); return;
     case 'reset':
       if (!confirm('Wirklich ALLE Daten (Profil, Pläne, Gewichtsverlauf) löschen?')) return;
       S = blank(); save(); tab = 'profil'; break;
@@ -2057,7 +2316,13 @@ document.addEventListener('change', e => {
     return;
   }
   if (a === 'woType') {
-    const wo = S.workouts[week][di]; wo.type = t.value; wo.min = minutesFor(t.value, week); wo.done = false; save(); render();
+    const wo = S.workouts[week][di]; wo.type = t.value; wo.min = minutesFor(t.value, week); wo.done = false;
+    if (VARIANTS[t.value]) wo.v = (weekIndex(week) + di) % VARIANTS[t.value].length; else delete wo.v;
+    if (t.value === 'leo') wo.min = leoMinutes(wo.v, leoLv());
+    save(); render();
+  } else if (a === 'woVar') {
+    const wo = S.workouts[t.dataset.wk] && S.workouts[t.dataset.wk][di];
+    if (wo) { wo.v = Number(t.value); if (wo.type === 'leo') wo.min = leoMinutes(wo.v, leoLv()); save(); const y = window.scrollY; render(); window.scrollTo(0, y); }
   } else if (a === 'woMin') {
     S.workouts[week][di].min = Math.max(5, Math.min(180, Number(t.value) || 0)); save(); render();
   } else if (t.id === 'importFile' && t.files[0]) {
@@ -2067,6 +2332,8 @@ document.addEventListener('change', e => {
         const d = JSON.parse(fr.result);
         if (!d || typeof d !== 'object' || !('profile' in d)) throw new Error();
         delete d.shop;
+        const photos = Array.isArray(d._photos) ? d._photos : []; delete d._photos;
+        photos.forEach(p => { if (p && p.id && typeof p.img === 'string' && p.img.startsWith('data:image/')) photoPut(p).catch(() => {}); });
         S = Object.assign(blank(), d); save(); tab = S.profile ? 'heute' : 'profil'; render(); toast('✅ Backup geladen.');
       } catch { alert('Die Datei ist kein gültiges Leo-Backup.'); }
     };
@@ -2078,18 +2345,21 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target);
   if (e.target.id === 'bform') {
-    const acc = {};
-    for (let i = 0; i < 6; i++) { const k = fd.get('k' + i), g = +fd.get('g' + i); if (k && ING[k] && g > 0) acc[k] = (acc[k] || 0) + g; }
-    const ing = Object.entries(acc);
+    const acc = {}, por = Math.max(1, Math.min(12, +fd.get('por') || 1));
+    for (let i = 0; i < 14; i++) { const k = fd.get('k' + i), g = +fd.get('g' + i); if (k && ING[k] && g > 0) acc[k] = (acc[k] || 0) + g; }
+    const ing = Object.entries(acc).map(([k, g]) => [k, Math.round(g / por)]); // gespeichert wird 1 Portion
     if (!ing.length) { alert('Bitte mindestens eine Zutat mit Menge angeben.'); return; }
     const clean = s => String(s || '').replace(/&/g, '+').replace(/[<>"]/g, '').trim(); // wird im Haushalt geteilt und als HTML angezeigt
-    const steps = clean(fd.get('steps')).split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12);
-    const r = { id: 'u' + Date.now().toString(36), t: 'fruehstueck', n: clean(fd.get('n')).slice(0, 60) || 'Mein Frühstück', min: Math.max(1, +fd.get('min') || 5),
+    const steps = clean(fd.get('steps')).split('\n').map(s => s.trim()).filter(Boolean).slice(0, 15);
+    const ty = MY_TYPES.some(m => m[0] === fd.get('t')) ? String(fd.get('t')) : 'mittag';
+    const r = { id: 'u' + Date.now().toString(36), t: ty, n: clean(fd.get('n')).slice(0, 60) || 'Mein Rezept', min: Math.max(1, +fd.get('min') || 5),
       ing, veg: !ing.some(([k]) => GROUP[k] === 'fleisch' || GROUP[k] === 'fisch'), steps: steps.length ? steps : ['Alle Zutaten zusammen anrichten.'] };
+    if (safeImg(myImg)) r.img = myImg;
     S.myRecipes = (S.myRecipes || []).concat(r);
-    setHH('breakfastId', r.id);
+    if (fd.get('fav')) S.fav[r.id] = true;
+    if (ty === 'fruehstueck' && fd.get('fav')) setHH('breakfastId', r.id);
     resetFutureMeals(); save(); applyMyRecipes(); closeModal(); render();
-    toast('🌅 Eigenes Frühstück gespeichert und als Lieblingsfrühstück gewählt.');
+    toast(ty === 'fruehstueck' && fd.get('fav') ? '🌅 Eigenes Frühstück gespeichert und als Lieblingsfrühstück gewählt.' : `🏠 „${r.n}“ gespeichert – wird ab morgen mit eingeplant.`);
     return;
   }
   if (e.target.id === 'meForm') {
@@ -2118,8 +2388,14 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'wform') {
     const d = fd.get('d') || iso(new Date()), w = parseFloat(String(fd.get('w')).replace(',', '.'));
     if (!(w > 30)) return;
+    const startW = S.weights.length ? [...S.weights].sort((a, b) => a.d.localeCompare(b.d))[0].w : S.profile.weight;
+    const bestBefore = S.weights.length ? Math.min(...S.weights.map(x => x.w)) : startW;
     S.weights = S.weights.filter(x => x.d !== d).concat({ d, w });
     save(); render(); toast('⚖️ Gewicht gespeichert.');
+    // Erfolgs-Moment: Ziel erreicht oder neue 5-kg-Marke geknackt
+    const mark = x => Math.floor((startW - x) / 5);
+    if (w <= S.profile.goal && bestBefore > S.profile.goal) celebrate('🏆 Zielgewicht erreicht – unglaublich stark!');
+    else if (w < bestBefore && mark(w) > mark(bestBefore) && mark(w) > 0) celebrate(`🎉 −${mark(w) * 5} kg geschafft!`);
   } else if (e.target.id === 'pform') {
     const old = S.profile;
     const p = {
@@ -2128,7 +2404,9 @@ document.addEventListener('submit', e => {
       mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
       breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', kids: fd.get('kids') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
-      hiit: fd.get('hiit') === '1', pilates: fd.get('pil') === '1', vbDays: fd.getAll('vb').map(Number), beachDays: fd.getAll('bv').map(Number), season: fd.get('season') !== '0',
+      pic: old ? old.pic : undefined, ks: fd.get('ks') || 'leo',
+      bw: fd.get('bw') != null ? Math.max(0, Math.min(2, +fd.get('bw'))) : (old && old.bw != null ? old.bw : fd.get('level') === 'fort' ? 1 : 0),
+      hiit: fd.get('hiit') === '1', pilates: fd.get('pil') === '1', athletik: fd.get('ath') === '1', mobil: fd.get('mob') === '1', trainTime: String(fd.get('ttime') || '18:00'), vbDays: fd.getAll('vb').map(Number), beachDays: fd.getAll('bv').map(Number), season: fd.get('season') !== '0',
     };
     if (!p.shopDays.length) p.shopDays = [5];
     if (p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
@@ -2143,7 +2421,7 @@ document.addEventListener('submit', e => {
     const hhChanged = k => S.hh ? JSON.stringify(S.hh[k]) !== JSON.stringify(p[k]) : changed(k);
     if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'kids', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     S.hh = pickHH(p);
-    if (['trainDays', 'level', 'cardio', 'hiit', 'pilates', 'vbDays', 'beachDays', 'season'].some(changed)) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
+    if (['trainDays', 'level', 'cardio', 'hiit', 'pilates', 'athletik', 'mobil', 'ks', 'bw', 'vbDays', 'beachDays', 'season'].some(changed)) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
     tab = old ? 'profil' : 'heute';
     const stay = old && e.submitter && e.submitter.dataset.stay, y = window.scrollY;
@@ -2157,7 +2435,25 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal()
 
 // Als App installierbar & offline nutzbar (nur über https oder localhost)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // „Neue Version verfügbar“: nach einem Upload erscheint ein Hinweis zum Neuladen
+  const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing; if (!nw) return;
+      nw.addEventListener('statechange', () => { if (nw.state === 'activated' && hadCtrl) showUpdateBar(); });
+    });
+    // beim Zurückkehren in die App (und stündlich) nach Updates schauen
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    setInterval(() => reg.update().catch(() => {}), 3600e3);
+  }).catch(() => {});
+}
+function showUpdateBar() {
+  if (document.getElementById('updbar') || (typeof RUN !== 'undefined' && RUN)) return; // nicht mitten im Training stören
+  const b = document.createElement('div'); b.id = 'updbar'; b.className = 'updbar';
+  b.innerHTML = '<span>🔄 Neue Leo-Version ist da</span><button class="btn primary" type="button">Jetzt neu laden</button><button class="btn icon" type="button" aria-label="Später">✕</button>';
+  b.querySelector('.primary').onclick = () => location.reload();
+  b.querySelector('.icon').onclick = () => b.remove();
+  document.body.appendChild(b);
 }
 
 render();

@@ -11,3 +11,6 @@ const FIREBASE_CONFIG = {
   messagingSenderId: '28791202322',
   appId: '1:28791202322:web:9b89ccb7a16c2e1bfeeecb',
 };
+// App Check (optional, schützt die Datenbank vor fremden Apps): reCAPTCHA-v3-Websiteschlüssel hier eintragen.
+// Anleitung: siehe VERBESSERUNGEN.md, Punkt „App Check einrichten“. Leer lassen = aus.
+const FIREBASE_APPCHECK_KEY = '';
