@@ -93,6 +93,20 @@ async function importPackFile(file) {
   S.packs = (S.packs || []).concat({ code, name: pack.name, count: pack.recipes.length, shared: live });
   save(); render();
   toast(`📚 ${pack.recipes.length} Rezepte aus „${pack.name}“ ${live ? 'für den ganzen Haushalt' : 'auf diesem Gerät'} hinzugefügt.`);
+  offerReplan();
+}
+// Nach dem Import: Essensplan ab morgen neu würfeln, damit die neuen Rezepte gleich vorkommen
+function offerReplan() {
+  if (!S.profile) return;
+  if (!confirm('Essensplan ab morgen mit den neuen Rezepten neu planen?\n\nVergangene Tage und heute bleiben, wie sie sind. Bereits Eingekauftes bleibt abgehakt – die Einkaufsliste zeigt danach nur, was zusätzlich fehlt.')) return;
+  const cur = weekKey(new Date()), t = iso(today());
+  for (const wk of Object.keys(S.meals)) {
+    if (wk < cur) continue;
+    if (wk > cur) { delete S.meals[wk]; continue; }
+    const old = S.meals[wk]; genMeals(wk); // aktuelle Woche: nur die Tage ab morgen tauschen
+    S.meals[wk].days.forEach((d, i) => { if (iso(addDays(parse(wk), i)) <= t) S.meals[wk].days[i] = old.days[i]; });
+  }
+  save(); render(); toast('🎲 Essensplan ab morgen neu geplant.');
 }
 async function addPackByCode(code) {
   if (S.packs && S.packs.some(p => p.code === code)) { toast('Dieses Paket ist schon installiert.'); return; }
@@ -104,6 +118,7 @@ async function addPackByCode(code) {
   S.packs = (S.packs || []).concat({ code, name: pack.name, count: pack.recipes.length, shared: true });
   save(); render();
   toast(`📚 „${pack.name}“ mit ${pack.recipes.length} Rezepten hinzugefügt.`);
+  offerReplan();
 }
 async function removePack(code) {
   unmergePack(code); await idbDel(code);

@@ -1192,64 +1192,152 @@ function vTraining() {
 
 function chart() {
   const pts = [...S.weights].sort((a, b) => a.d.localeCompare(b.d));
-  if (pts.length < 2) return '<p class="muted small">Ab zwei Einträgen erscheint hier dein Verlauf.</p>';
-  const W = 640, H = 240, pl = 44, pr = 12, pt = 12, pb = 28;
-  const t0 = parse(pts[0].d).getTime(), t1 = parse(pts.at(-1).d).getTime() || t0 + 1;
-  const ws = pts.map(p => p.w).concat([S.profile.goal]);
+  if (pts.length < 2) return '<div class="empty-chart">📉<p>Ab zwei Einträgen erscheint hier dein Verlauf – mit Trendlinie und Prognose.</p></div>';
+  const W = 400, H = 250, pl = 30, pr = 10, pt = 16, pb = 26, DAY = 864e5;
+  const t0 = parse(pts[0].d).getTime(), tl = parse(pts.at(-1).d).getTime();
+  const goal = S.profile.goal, f = forecast(), cur = pts.at(-1).w;
+  // Prognose höchstens 12 Wochen in die Zukunft zeichnen, damit der bisherige Verlauf gut lesbar bleibt
+  const fw = f && cur > goal ? Math.min(f.best, 12) : 0;
+  const fEndW = fw ? cur - (cur - goal) * (fw / f.best) : cur;
+  const t1 = Math.max(tl + fw * 7 * DAY, t0 + 7 * DAY);
+  const ws = pts.map(p => p.w).concat([goal, fEndW]);
   const lo = Math.floor(Math.min(...ws) - 1), hi = Math.ceil(Math.max(...ws) + 1);
-  const x = t => pl + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - pl - pr);
+  const x = t => pl + (t - t0) / (t1 - t0) * (W - pl - pr);
   const y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
   const step = Math.max(1, Math.ceil((hi - lo) / 5));
   let grid = '';
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-    grid += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e7e4"/><text x="${pl - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#66736d">${v}</text>`;
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step)
+    grid += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${pl - 5}" y="${y(v) + 4}" text-anchor="end" class="ax">${v}</text>`;
+  // x-Achse: Monate (bei langen Zeiträumen) oder Wochen
+  let ticks = '';
+  const spanDays = (t1 - t0) / DAY;
+  if (spanDays > 70) {
+    const d = new Date(parse(pts[0].d)); d.setDate(1); d.setMonth(d.getMonth() + 1);
+    for (; d.getTime() <= t1; d.setMonth(d.getMonth() + 1))
+      ticks += `<text x="${x(d.getTime())}" y="${H - 9}" text-anchor="middle" class="ax">${d.toLocaleDateString('de-DE', { month: 'short' })}</text>`;
+  } else {
+    const every = spanDays > 35 ? 14 : 7;
+    for (let t = t0; t <= t1; t += every * DAY) ticks += `<text x="${x(t)}" y="${H - 9}" text-anchor="middle" class="ax">${dm(new Date(t))}</text>`;
   }
-  const line = pts.map(p => `${x(parse(p.d).getTime()).toFixed(1)},${y(p.w).toFixed(1)}`).join(' ');
-  const dots = pts.map(p => `<circle cx="${x(parse(p.d).getTime())}" cy="${y(p.w)}" r="3.5" fill="#1f8a5b"><title>${dm(parse(p.d))}: ${num(p.w, 1)} kg</title></circle>`).join('');
+  // geglätteter Trend (gleitender 7-Tage-Durchschnitt)
+  const trend = pts.map(p => { const t = parse(p.d).getTime(); const win = pts.filter(q => Math.abs(parse(q.d).getTime() - t) <= 3.5 * DAY); return [t, win.reduce((a, q) => a + q.w, 0) / win.length]; });
+  const line = pts.map(p => `${x(parse(p.d).getTime()).toFixed(1)},${y(p.w).toFixed(1)}`);
+  const area = `M${line[0]} L${line.join(' L')} L${x(tl).toFixed(1)},${H - pb} L${x(t0).toFixed(1)},${H - pb} Z`;
+  const tr = trend.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const dots = pts.map((p, i) => `<circle cx="${x(parse(p.d).getTime())}" cy="${y(p.w)}" r="${i === pts.length - 1 ? 6 : 3.2}" class="${i === pts.length - 1 ? 'dot last' : 'dot'}"><title>${dm(parse(p.d))}: ${num(p.w, 1)} kg</title></circle>`).join('');
+  const lx = x(tl), ly = y(cur);
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
-    ${grid}
-    <line x1="${pl}" x2="${W - pr}" y1="${y(S.profile.goal)}" y2="${y(S.profile.goal)}" stroke="#c4661f" stroke-dasharray="5 4"/>
-    <text x="${W - pr}" y="${y(S.profile.goal) - 5}" text-anchor="end" font-size="11" fill="#c4661f">Ziel ${num(S.profile.goal, 1)} kg</text>
-    <polyline points="${line}" fill="none" stroke="#1f8a5b" stroke-width="2.5" stroke-linejoin="round"/>
+    <defs><linearGradient id="wgrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f8a5b" stop-opacity=".32"/><stop offset="1" stop-color="#1f8a5b" stop-opacity="0"/></linearGradient></defs>
+    ${grid}${ticks}
+    <line x1="${pl}" x2="${W - pr}" y1="${y(goal)}" y2="${y(goal)}" class="goal"/>
+    <text x="${pl + 6}" y="${y(goal) - 6}" class="goalt">🎯 Ziel ${num(goal, 1)} kg</text>
+    <path d="${area}" fill="url(#wgrad)"/>
+    <polyline points="${line.join(' ')}" class="wline"/>
+    ${pts.length >= 4 ? `<polyline points="${tr}" class="tline"/>` : ''}
+    ${fw ? `<line x1="${lx}" y1="${ly}" x2="${x(tl + fw * 7 * DAY)}" y2="${y(fEndW)}" class="fline"/><text x="${x(tl + fw * 7 * DAY)}" y="${y(fEndW) - 8}" text-anchor="end" class="ft">Prognose</text>` : ''}
     ${dots}
-    <text x="${pl}" y="${H - 8}" font-size="11" fill="#66736d">${dm(parse(pts[0].d))}</text>
-    <text x="${W - pr}" y="${H - 8}" text-anchor="end" font-size="11" fill="#66736d">${dm(parse(pts.at(-1).d))}</text>
-  </svg></div>`;
+    <g class="bubble" transform="translate(${Math.min(lx, W - pr - 40)},${Math.max(ly - 30, 4)})"><rect x="-36" y="0" width="72" height="22" rx="11"/><text x="0" y="15" text-anchor="middle">${num(cur, 1)} kg</text></g>
+  </svg>
+  <div class="legend"><span><i class="lg w"></i>Gewicht</span>${pts.length >= 4 ? '<span><i class="lg t"></i>Trend (Ø 7 Tage)</span>' : ''}${fw ? '<span><i class="lg f"></i>Prognose</span>' : ''}<span><i class="lg g"></i>Ziel</span></div></div>`;
+}
+
+// Erfolge / Abzeichen
+function achievements(start, cur, pts, woDone) {
+  const lost = Math.max(0, start - cur), total = Math.max(0.1, start - S.profile.goal), pct = lost / total * 100;
+  const wset = new Set(pts.map(p => weekKey(parse(p.d))));
+  const bmi0 = start / (S.profile.height / 100) ** 2, bmi = cur / (S.profile.height / 100) ** 2;
+  const list = [
+    { i: '🚀', n: 'Losgelegt', d: 'Erstes Gewicht eingetragen', v: pts.length, of: 1 },
+    { i: '📅', n: 'Dranbleiber', d: '4 Wochen gewogen', v: wset.size, of: 4 },
+    { i: '🗓️', n: 'Gewohnheit', d: '12 Wochen gewogen', v: wset.size, of: 12 },
+  ];
+  for (const k of [1, 2, 3, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40]) if (k <= total + 0.01 || k <= 3)
+    list.push({ i: k >= 10 ? '🏆' : k >= 5 ? '🥇' : '🎉', n: `−${num(k, k % 1 ? 1 : 0)} kg`, d: `${num(k * 4, k % 1 ? 0 : 0)} Packungen Butter weniger 🧈`, v: lost, of: k, kg: true });
+  list.push({ i: '🌓', n: 'Halbzeit', d: '50 % des Weges geschafft', v: pct, of: 50, pctb: true });
+  list.push({ i: '👑', n: 'Ziel erreicht', d: `${num(S.profile.goal, 1)} kg`, v: pct, of: 100, pctb: true });
+  if (bmi0 >= 30) list.push({ i: '💪', n: 'BMI unter 30', d: 'Raus aus der Adipositas-Klasse', v: bmi < 30 ? 1 : 0, of: 1, bmi: [bmi, 30] });
+  if (bmi0 >= 25) list.push({ i: '💚', n: 'BMI unter 25', d: 'Normalgewicht', v: bmi < 25 ? 1 : 0, of: 1, bmi: [bmi, 25] });
+  for (const k of [1, 10, 25, 50, 100]) list.push({ i: k >= 50 ? '🔥' : '🏃', n: k === 1 ? 'Erstes Training' : `${k} Trainings`, d: 'Einheiten erledigt', v: woDone, of: k });
+  return list.map(a => {
+    const done = a.v >= a.of - 1e-9;
+    let prog = Math.max(0, Math.min(1, a.v / a.of));
+    if (a.bmi) prog = done ? 1 : Math.max(0, Math.min(1, 1 - (a.bmi[0] - a.bmi[1]) / 10));
+    const left = a.kg ? `noch ${num(Math.max(0, a.of - a.v), 1)} kg` : a.pctb ? `${num(Math.min(a.v, 100))} %` : a.bmi ? `BMI ${num(a.bmi[0], 1)}` : `${num(Math.min(a.v, a.of))} / ${a.of}`;
+    return Object.assign(a, { done, prog, left });
+  });
 }
 
 function vFortschritt() {
   const c = calc();
   const pts = [...S.weights].sort((a, b) => a.d.localeCompare(b.d));
-  const start = pts.length ? pts[0].w : S.profile.weight;
-  let trend = '–';
+  const start = pts.length ? pts[0].w : S.profile.weight, cur = c.w, goal = S.profile.goal;
+  const lost = start - cur, total = Math.max(0.1, start - goal), pct = Math.max(0, Math.min(100, lost / total * 100));
+  let trend = null;
   if (pts.length >= 2) {
     const days = (parse(pts.at(-1).d) - parse(pts[0].d)) / 864e5;
-    if (days >= 7) trend = num((pts.at(-1).w - pts[0].w) / days * 7, 2) + ' kg';
+    if (days >= 7) trend = (pts.at(-1).w - pts[0].w) / days * 7;
   }
   let woDone = 0;
   for (const k in S.workouts) woDone += S.workouts[k].filter(x => x.done && x.type !== 'ruhe').length;
-  return `<h1>📈 Fortschritt</h1>
-  <div class="card"><div class="stats">
-    ${stat(num(start, 1) + ' kg', 'Startgewicht')}
-    ${stat(num(c.w, 1) + ' kg', 'Aktuell')}
-    ${stat(num(start - c.w, 1) + ' kg', 'Abgenommen')}
-    ${stat(trend, 'Ø pro Woche')}
+  const ach = achievements(start, cur, pts, woDone);
+  const earned = ach.filter(a => a.done), next = ach.filter(a => !a.done).sort((a, b) => b.prog - a.prog).slice(0, 3);
+  // Fortschrittsring
+  const R0 = 54, C = 2 * Math.PI * R0;
+  const ring = `<svg viewBox="0 0 140 140" class="ring"><circle cx="70" cy="70" r="${R0}" class="rb"/><circle cx="70" cy="70" r="${R0}" class="rf" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>
+    <div class="ringt"><b>${num(pct)}%</b><span>geschafft</span></div>`;
+  const msg = pct >= 100 ? '👑 Ziel erreicht – unglaublich stark!' : pct >= 75 ? '🔥 Fast geschafft – der Endspurt läuft!' : pct >= 50 ? '🌓 Mehr als die Hälfte – weiter so!' : lost >= 1 ? '💪 Es geht voran – jedes Kilo zählt!' : '🚀 Der Anfang ist gemacht!';
+  // Wochenbilanz: Durchschnitt je Woche, Veränderung zur Vorwoche
+  const byWeek = {};
+  for (const p of pts) (byWeek[weekKey(parse(p.d))] = byWeek[weekKey(parse(p.d))] || []).push(p.w);
+  const weeks = Object.keys(byWeek).sort().map(k => ({ k, avg: byWeek[k].reduce((a, b) => a + b, 0) / byWeek[k].length }));
+  const wrows = weeks.slice(-8).map((w, i, arr) => {
+    const prev = i ? arr[i - 1] : weeks[weeks.indexOf(w) - 1];
+    const d = prev ? w.avg - prev.avg : null;
+    const cls = d == null ? '' : d < -0.05 ? 'down' : d > 0.05 ? 'up' : 'flat';
+    const wdo = (S.workouts[w.k] || []).filter(x => x.done && x.type !== 'ruhe').length;
+    return `<div class="wrow"><span class="wk">KW ${kw(parse(w.k))}</span><span class="wv">${num(w.avg, 1)} kg</span>
+      <span class="chip ${cls}">${d == null ? 'Start' : (d < 0 ? '▼ ' : d > 0 ? '▲ ' : '● ') + num(Math.abs(d), 1) + ' kg'}</span><span class="wt">${wdo ? '🏃 ' + wdo : ''}</span></div>`;
+  }).reverse().join('');
+  return `<h1>📈 Dein Fortschritt</h1>
+  <div class="card herocard">
+    <div class="ringwrap">${ring}</div>
+    <div class="herotxt">
+      <div class="big">${lost >= 0 ? '−' : '+'}${num(Math.abs(lost), 1)} kg</div>
+      <div class="sub">${lost >= 0 ? 'abgenommen' : 'seit Start'} · noch <b>${num(Math.max(0, cur - goal), 1)} kg</b> bis ${num(goal, 1)} kg</div>
+      <div class="msg">${msg}</div>
+      <div class="kv"><span>🎯 ${goalRange()}</span>${trend != null ? `<span>${trend <= 0 ? '📉' : '📈'} ${num(trend, 2)} kg/Woche</span>` : ''}</div>
+    </div>
+  </div>
+  <div class="stats pretty">
+    ${stat(num(start, 1) + ' kg', 'Start')}
+    ${stat(num(cur, 1) + ' kg', 'Aktuell')}
     ${stat(num(c.bmi, 1), 'BMI · ' + bmiLabel(c.bmi))}
     ${stat(woDone, 'Trainings erledigt')}
-  </div></div>
+  </div>
   <div class="card"><h2>Gewichtsverlauf</h2>${chart()}</div>
+  <div class="card"><div class="row spread"><h2 style="margin:0">🏅 Erfolge</h2><span class="small muted">${earned.length} von ${ach.length}</span></div>
+    ${next.length ? `<p class="small muted" style="margin:10px 0 6px">Als Nächstes:</p><div class="nextlist">${next.map(a => `<div class="nexta"><span class="bi">${a.i}</span><div class="nb"><b>${a.n}</b><span class="small muted">${a.d}</span><div class="bar"><div style="width:${Math.round(a.prog * 100)}%"></div></div></div><span class="small nl">${a.left}</span></div>`).join('')}</div>` : ''}
+    <div class="badges">${ach.map(a => `<div class="badge ${a.done ? 'on' : ''}" title="${a.d}"><span class="bi">${a.i}</span><span class="bn">${a.n}</span></div>`).join('')}</div>
+  </div>
   <div class="grid">
     <div class="card">
-      <h2>Gewicht eintragen</h2>
+      <h2>⚖️ Gewicht eintragen</h2>
       ${weightForm()}
-      <p class="small muted">Gewicht schwankt täglich um 1–2 kg (Wasser, Salz). Entscheidend ist der Trend über Wochen.</p>
+      <p class="small muted">Am besten morgens nach dem Aufstehen wiegen. Gewicht schwankt täglich um 1–2 kg (Wasser, Salz) – entscheidend ist der Trend über Wochen.</p>
     </div>
     <div class="card">
-      <h2>Einträge</h2>
-      ${pts.length ? `<table class="t"><tr><th>Datum</th><th>Gewicht</th><th></th></tr>
-      ${[...pts].reverse().slice(0, 15).map(p => `<tr><td>${parse(p.d).toLocaleDateString('de-DE')}</td><td>${num(p.w, 1)} kg</td><td class="n"><button class="btn icon danger" data-act="delW" data-k="${p.d}" title="Löschen">✕</button></td></tr>`).join('')}</table>` : '<p class="muted small">Noch keine Einträge.</p>'}
+      <h2>📆 Wochenbilanz</h2>
+      ${wrows || '<p class="muted small">Noch keine Einträge.</p>'}
+      ${pts.length ? `<details style="margin-top:10px"><summary>Alle Einträge (${pts.length})</summary><table class="t">
+      ${[...pts].reverse().slice(0, 30).map(p => `<tr><td>${parse(p.d).toLocaleDateString('de-DE')}</td><td>${num(p.w, 1)} kg</td><td class="n"><button class="btn icon danger" data-act="delW" data-k="${p.d}" title="Löschen">✕</button></td></tr>`).join('')}</table></details>` : ''}
     </div>
   </div>`;
+}
+// Kalenderwoche nach ISO 8601
+function kw(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dn = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dn);
+  return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
 }
 
 function vProfil() {
