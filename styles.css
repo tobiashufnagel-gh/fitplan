@@ -650,3 +650,18 @@ body.nosetup .appbar .abtn { visibility: hidden; }
 .gtips { background: linear-gradient(120deg, #fffaf0, #fff); border-left: 5px solid #e2b33c; border-radius: 0 var(--radius) var(--radius) 0; }
 .gtips ul { margin: 0; padding-left: 18px; } .gtips li { margin: 5px 0; font-size: 14px; }
 @media (max-width: 420px) { .ggrid { grid-template-columns: 1fr 1fr; } }
+
+/* ============ Rezeptbuch ============ */
+.rbbar { padding: 12px; }
+.rbchips { flex-wrap: nowrap; overflow-x: auto; margin-top: 8px; padding-bottom: 2px; scrollbar-width: none; }
+.rbchips::-webkit-scrollbar { display: none; }
+.rbchips .chipbtn { flex: none; white-space: nowrap; }
+.rbthemes .chipbtn { background: #fbf7f0; border-color: #efe2cc; }
+.rbthemes .chipbtn.on { background: #fdebd2; border-color: #d0782a; color: #8a4a12; }
+.rtile { position: relative; background: var(--card); }
+.rtile.banned { opacity: .5; }
+.rimg, .rtxt { border: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; width: 100%; }
+.rstar { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(255,255,255,.92); font-size: 21px; line-height: 1; color: #b9c2bd; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.rstar.on { color: #f5b301; }
+.rstar:active { transform: scale(1.2); }
+.chipbtn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }

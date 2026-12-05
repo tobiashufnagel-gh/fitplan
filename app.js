@@ -330,8 +330,8 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
   else if (p.some(fits)) c = p.filter(fits);
   const w = c.map(r => {
     const s = mealStats(r, factorFor(r, type, target));
-    let x = S.fav[r.id] ? 3 : 1;
-    if (s.fisch) x *= st.fisch < 1 ? 4 : st.fisch < FISH_TARGET ? 2 : 0.1;
+    let x = S.fav[r.id] ? 8 : 1; // Favoriten deutlich bevorzugen (bei > 400 Rezepten sonst kaum spürbar)
+    if (s.fisch) x *= st.fisch < 1 ? 4 : st.fisch < FISH_TARGET ? 2 : S.fav[r.id] ? 0.6 : 0.1; // Fisch-Favoriten dürfen auch mal öfter
     if (s.huelsen && st.huelsen < LEG_TARGET) x *= 2.5;
     if (isTM(r) && (st.tm || 0) < TM_MIN) x *= 4; // Thermomix-Rezepte bevorzugen, bis 4 erreicht sind
     if (S.profile.quick && isQuick(r)) x *= 2;     // Schnell & einfach bevorzugen (1 pro Tag wird zusätzlich garantiert)
@@ -1493,7 +1493,57 @@ function vProfil() {
 /* ---------- Seiten aus dem ☰-Menü ---------- */
 const vGesundheit = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${healthStatsCards() || `<div class="card">Alle Gesundheitsdaten sind ausgeschaltet. <button class="btn" data-act="gosettings" data-k="health">Auswählen</button></div>`}`;
 const vArzt = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${docsCard()}${vaccCard()}`;
-const vRezepte = () => `<p class="small muted" style="margin-top:-6px">Alle Rezepte durchstöbern, Favoriten ⭐ setzen und Gerichte ausschließen 🚫.</p><div class="card">${recipeManager()}</div>`;
+// Rezeptbuch zum Schmökern: Kacheln mit Foto, Suche, Filter, ⭐ direkt auf der Kachel
+const RB = { type: 'alle', q: '', fav: false, flt: '', theme: '', limit: 40 };
+const hasIng = (r, keys) => r.ing.some(([k]) => keys.includes(k));
+const RB_THEMES = [
+  ['pasta', '🍝 Pasta', r => /nudel|pasta|spaghetti|lasagne|penne|makkaroni|gnocchi|tagliatelle|linguine/i.test(r.n) || hasIng(r, ['nudeln', 'vknudeln', 'lasagne'])],
+  ['huhn', '🍗 Hähnchen & Pute', r => hasIng(r, ['haehnchen', 'pute', 'putefilet'])],
+  ['fisch', '🐟 Fisch & Meeresfrüchte', r => hasIng(r, ['lachs', 'seelachs', 'thunfisch', 'garnelen', 'hering', 'raeucherlachs'])],
+  ['fleisch', '🥩 Rind, Hack & Co.', r => hasIng(r, ['rind', 'rinderhack', 'schwein', 'lamm', 'speck', 'salami', 'gans'])],
+  ['huelsen', '🫘 Hülsenfrüchte', r => hasIng(r, ['linsen', 'kichererbsen', 'kidney', 'schwarzebohnen', 'weissebohnen', 'erbsen', 'trockenbohnen'])],
+  ['suppe', '🍲 Suppen & Eintöpfe', r => /suppe|eintopf|pot\b|chili|gulasch|ramen/i.test(r.n)],
+  ['salat', '🥗 Salate & Bowls', r => /salat|bowl/i.test(r.n)],
+  ['auflauf', '🧀 Aufläufe & Ofen', r => /auflauf|gratin|lasagne|ofen|blech|überbacken|quiche|tarte/i.test(r.n)],
+  ['asia', '🍛 Curry & Asia', r => /curry|asia|thai|indisch|wok|teriyaki|\bdal\b|masala|tikka|sushi|poke|kimchi|ramen|satay/i.test(r.n) || hasIng(r, ['currypaste', 'kokosmilch'])],
+  ['brot', '🥪 Brot, Wraps & Pizza', r => /wrap|brot|toast|sandwich|stulle|burger|quesadilla|pizza|flammkuchen|focaccia/i.test(r.n) || hasIng(r, ['wrap'])],
+];
+const RB_TYPES = [['alle', 'Alle'], ['fruehstueck', '🌅 Frühstück'], ['mittag', '🍽️ Mittag'], ['abend', '🌙 Abend'], ['snack', '🍎 Snacks'], ['kuchen', '🍰 Kuchen'], ['beilage', '🥗 Beilagen'], ['drink', '🥤 Drinks'], ['genuss', '🍷 Genuss']];
+const RB_FLT = [['', 'Alle Arten'], ['healthy', '💚 Besonders gesund'], ['quick', '⚡ Schnell & einfach'], ['tm', 'TM Thermomix'], ['med', '🫒 Mediterran'], ['kid', '🧒 Kinder'], ['veg', '🌱 Vegetarisch'], ['ban', '🚫 Ausgeschlossene']];
+function rbList() {
+  const words = RB.q.toLowerCase().split(/\s+/).filter(Boolean);
+  return RECIPES.filter(r => {
+    if (S.profile.diet === 'veg' && !r.veg) return false;
+    if (RB.type === 'kuchen' ? !r.cake : RB.type !== 'alle' && (r.t !== RB.type || r.cake)) return false;
+    if (RB.fav && !S.fav[r.id]) return false;
+    if (RB.theme && !RB_THEMES.find(t => t[0] === RB.theme)[2](r)) return false;
+    if (RB.flt === 'ban' ? !S.ban[r.id] : S.ban[r.id] && RB.flt !== '') return false;
+    if (RB.flt && RB.flt !== 'ban' && !({ healthy: r.healthy, quick: isQuick(r), tm: TM_STEPS[r.id], med: isMed(r), kid: isKid(r), veg: r.veg })[RB.flt]) return false;
+    if (words.length) { const hay = (r.n + ' ' + r.ing.map(([k]) => ING[k] ? ING[k].n : k).join(' ') + ' ' + (r.src || r.packName || '')).toLowerCase(); if (!words.every(w => hay.includes(w))) return false; }
+    return true;
+  }).sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n, 'de'));
+}
+function rbGrid() {
+  const list = rbList(), shown = list.slice(0, RB.limit);
+  return `<div class="small muted" style="margin:2px 0 8px">${list.length} Rezepte${RB.fav ? ' · nur Favoriten' : ''}</div>
+    <div class="ggrid">${shown.map(r => `<div class="gtile rtile ${S.ban[r.id] ? 'banned' : ''}">
+      <button class="rimg" data-act="recipeView" data-id="${r.id}">${thumb(r, 'gimg')}</button>
+      <button class="rstar ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}" aria-label="Favorit">${S.fav[r.id] ? '★' : '☆'}</button>
+      <button class="rtxt" data-act="recipeView" data-id="${r.id}"><span class="gn">${r.n}</span>
+        <span class="gk">${num(nut(r).k)} kcal${r.cake ? '/Stück' : ''} · ${r.min} Min.${r.veg ? ' · 🌱' : ''}${TM_STEPS[r.id] ? ' · TM' : ''}</span></button></div>`).join('') || '<p class="small muted">Nichts gefunden – andere Suche oder Filter probieren.</p>'}</div>
+    ${list.length > shown.length ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="rbmore">Weitere ${Math.min(40, list.length - shown.length)} anzeigen</button></div>` : ''}`;
+}
+const vRezepte = () => `<div class="card rbbar">
+    <input type="search" id="rbq" value="${RB.q.replace(/"/g, '')}" placeholder="Suchen: Name oder Zutat, z. B. Lachs, Linsen …" autocomplete="off" style="width:100%">
+    <div class="chips rbchips">${RB_TYPES.map(([k, l]) => `<button class="chipbtn ${RB.type === k ? 'on' : ''}" data-act="rbtype" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="chips rbchips rbthemes"><button class="chipbtn ${!RB.theme ? 'on' : ''}" data-act="rbtheme" data-k="">✨ Alle Themen</button>${RB_THEMES.map(([k, l]) => `<button class="chipbtn ${RB.theme === k ? 'on' : ''}" data-act="rbtheme" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="row" style="gap:8px;margin-top:8px"><select id="rbflt" style="flex:1">${RB_FLT.map(([k, l]) => `<option value="${k}" ${RB.flt === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="btn ${RB.fav ? 'on' : ''}" data-act="rbfav">⭐ Nur Favoriten</button></div>
+  </div>
+  <p class="small muted">⭐ Favoriten werden <b>deutlich öfter</b> eingeplant (ein paar Favoriten → fast jede Woche einer), 🚫 ausgeschlossene gar nicht mehr. Antippen öffnet das Rezept. Neu gesetzte Favoriten wirken ab der nächsten neu gewürfelten Woche.</p>
+  <div id="rbgrid">${rbGrid()}</div>`;
+document.addEventListener('input', e => { if (e.target.id === 'rbq') { RB.q = e.target.value; RB.limit = 40; $('#rbgrid').innerHTML = rbGrid(); } });
+document.addEventListener('change', e => { if (e.target.id === 'rbflt') { RB.flt = e.target.value; RB.limit = 40; $('#rbgrid').innerHTML = rbGrid(); } });
 // Genuss-Seite: eingetragene Feste + Genuss-Rezepte zum Stöbern + Tipps
 let gFilter = 'alle';
 const G_CATS = [['alle', '✨ Alle'], ['pizza', '🍕 Pizza & Flammkuchen', /pizza|flammkuchen/i], ['burger', '🍔 Burger & Co.', /burger|sandwich|pulled|hot ?dog|toast/i],
@@ -1820,6 +1870,10 @@ document.addEventListener('click', async e => {
     case 'drawer': if (!S.profile) return; openDrawer(!$('#drawer').classList.contains('open')); return;
     case 'gosettings': openDrawer(false); if (!S.profile) return; tab = 'profil'; psec = t.dataset.k || null; render(); window.scrollTo(0, 0); return;
     case 'psec': psec = t.dataset.k; render(); window.scrollTo(0, 0); return;
+    case 'rbtype': RB.type = t.dataset.k; RB.limit = 40; { const y = window.scrollY; render(); window.scrollTo(0, y); } return;
+    case 'rbtheme': RB.theme = t.dataset.k; RB.limit = 40; { const y = window.scrollY; render(); window.scrollTo(0, y); } return;
+    case 'rbfav': RB.fav = !RB.fav; RB.limit = 40; { const y = window.scrollY; render(); window.scrollTo(0, y); } return;
+    case 'rbmore': RB.limit += 40; $('#rbgrid').innerHTML = rbGrid(); return;
     case 'gfilter': { gFilter = t.dataset.k; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
     case 'psecBack': psec = null; render(); window.scrollTo(0, 0); return;
     case 'kidToggle': { // automatische Einschätzung „kinderfreundlich“ korrigieren (gilt für den Haushalt)
