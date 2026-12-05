@@ -35,10 +35,6 @@ async function init() {
     const [{ initializeApp }, auth, db] = await Promise.all([
       import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-database.js')]);
     const app = initializeApp(FIREBASE_CONFIG);
-    // App Check: nur die echte Leo-App darf auf die Datenbank zugreifen (sobald ein Schlüssel eingetragen ist)
-    if (typeof FIREBASE_APPCHECK_KEY !== 'undefined' && FIREBASE_APPCHECK_KEY) {
-      try { const ac = await import(SDK + 'firebase-app-check.js'); ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(FIREBASE_APPCHECK_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) { /* App Check nicht verfügbar */ }
-    }
     await auth.signInAnonymously(auth.getAuth(app));
     state.db = db.getDatabase(app); state.api = db;
     if (personal.pid) connectMe();

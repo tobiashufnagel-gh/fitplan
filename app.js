@@ -10,12 +10,34 @@ const MEALTYPES = [
   { id: 'abend',       n: 'Abendessen',  icon: '🌙', s3: 0.30, s4: 0.30 },
   { id: 'snack',       n: 'Snack',       icon: '🍎', s3: 0,    s4: 0.10 },
 ];
+// Aktivität inkl. Sport (wie in der Fachliteratur): Alltag + Trainingstage pro Woche
 const ACTIVITY = [
-  [1.2,   'Überwiegend sitzend (Büro, wenig Bewegung)'],
-  [1.375, 'Leicht aktiv (etwas Gehen im Alltag)'],
-  [1.55,  'Mäßig aktiv (viel auf den Beinen)'],
-  [1.725, 'Sehr aktiv (körperliche Arbeit)'],
+  [1.2,   'Wenig aktiv: sitzend, Sport 0–1× pro Woche'],
+  [1.375, 'Leicht aktiv: Sport 1–3× pro Woche'],
+  [1.55,  'Mäßig aktiv: Sport 3–5× pro Woche'],
+  [1.725, 'Sehr aktiv: Sport 6–7× pro Woche oder körperliche Arbeit'],
 ];
+// Passende Stufe zu den eingetragenen Trainings- und Sporttagen
+function suggestActivity(p = S.profile) {
+  if (!p) return 1.2;
+  const n = new Set([...(p.trainDays || []), ...(p.vbDays || []), ...(p.beachDays || [])].map(Number)).size;
+  return n >= 6 ? 1.725 : n >= 4 ? 1.55 : n >= 2 ? 1.375 : 1.2;
+}
+const GOALS = [['ab', '⬇️ Abnehmen'], ['halten', '⚖️ Gewicht halten'], ['aufbau', '💪 Muskelaufbau']];
+const goalMode = (p = S.profile) => (p && p.ziel) || 'ab';
+// Hinweise auf „Heute“: Ziel erreicht → Halten vorschlagen · Aktivitätsstufe passt nicht zu den Trainingstagen
+function goalHints(w, c) {
+  const p = S.profile; let h = '';
+  if (goalMode() === 'ab' && w <= p.goal) h += `<div class="card info">🏆 <b>Zielgewicht erreicht!</b> Möchtest du jetzt auf <b>Gewicht halten</b> umstellen? Dein Kalorienziel steigt dann auf etwa ${num(Math.round(c.tdee / 10) * 10)} kcal – der Plan bleibt gleich.
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="setZiel" data-m="halten">⚖️ Auf Halten umstellen</button><button class="btn" data-act="setZiel" data-m="aufbau">💪 Muskelaufbau</button></div></div>`;
+  const sug = suggestActivity(p), key = 'fitplan_acthint_' + sug;
+  if (sug > p.activity && !localStorage.getItem(key)) {
+    const plus = Math.round(calcFor(w).bmr * (sug - p.activity) / 10) * 10;
+    h += `<div class="card info">🏃 <b>Neu: Aktivität inklusive Sport.</b> Mit deinen Trainings- und Sporttagen passt die Stufe <b>${String(sug).replace('.', ',')}</b> (${(ACTIVITY.find(a => a[0] === sug) || ['', ''])[1].split(':')[0]}). Dein Tagesziel steigt um ca. <b>${num(plus)} kcal</b> – das Abnehmtempo stimmt dann genauer und du hast mehr Energie fürs Training.
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-act="setAct" data-v="${sug}">Übernehmen</button><button class="btn" data-act="setAct" data-v="0">Nein, so lassen</button></div></div>`;
+  }
+  return h;
+}
 const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
 
 /* ---------- Speicher ---------- */
@@ -30,7 +52,7 @@ const pickHH = p => { const o = {}; for (const k of HH_KEYS) if (p && p[k] !== u
 const hasPhoto = id => typeof PHOTOS !== 'undefined' && !!PHOTOS[id];
 const photoSrc = r => r.img || (hasPhoto(r.id) ? `images/${r.id}.jpg` : null);
 const thumb = (r, cls = 'thumb') => photoSrc(r)
-  ? `<img class="${cls}" src="${photoSrc(r)}" alt="">`
+  ? `<img class="${cls}" src="${photoSrc(r)}" alt="" loading="lazy" decoding="async">`
   : `<span class="${cls} ph">${(MEALTYPES.find(m => m.id === r.t) || {}).icon || '🍽️'}</span>`;
 
 /* ---------- Kategorien-Reihenfolge (wie im eigenen Supermarkt) ---------- */
@@ -173,10 +195,13 @@ function calcFor(w) {
   const p = S.profile;
   const bmr = 10 * w + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161); // Mifflin-St Jeor
   const tdee = bmr * p.activity;
-  const deficit = Math.min(p.rate * 7700 / 7, tdee * 0.25);
+  const mode = goalMode(p);
+  // Abnehmen: Defizit nach Tempo · Halten: kein Defizit · Muskelaufbau: leichter Überschuss (+300 kcal)
+  const deficit = mode === 'halten' ? 0 : mode === 'aufbau' ? -300 : Math.min(p.rate * 7700 / 7, tdee * 0.25);
   const floor = p.sex === 'm' ? 1500 : 1200;
   const target = Math.max(Math.round((tdee - deficit) / 10) * 10, floor);
-  const protein = Math.round(1.6 * p.goal); // ~1,6 g pro kg Zielgewicht schützt die Muskulatur
+  // Eiweiß: Abnehmen 1,6 g/kg Zielgewicht (schützt die Muskeln) · Halten 1,6 g/kg · Aufbau 2 g/kg Körpergewicht
+  const protein = Math.round(mode === 'aufbau' ? 2.0 * w : mode === 'halten' ? 1.6 * Math.min(w, p.goal || w) : 1.6 * p.goal);
   const fat = Math.round(target * 0.3 / 9);
   const carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4));
   const bmi = w / (p.height / 100) ** 2;
@@ -188,7 +213,7 @@ function calcFor(w) {
 function forecast() {
   const goal = S.profile.goal;
   let w = currentWeight(), weeks = 0;
-  if (w <= goal) return null;
+  if (w <= goal || goalMode() !== 'ab') return null;
   while (w > goal && weeks < 520) {
     const d = calcFor(w).realDeficit;
     if (d < 50) return null;
@@ -340,6 +365,7 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
     if (S.profile.med && isMed(r)) x *= 3;         // Mediterrane Küche bevorzugen
     if (S.profile.kids && isKid(r)) x *= 2.5;      // Kinderfreundliche Gerichte bevorzugen
     if (r.healthy) x *= 2;                       // besonders gesunde Rezepte (Programm 21, Frisch und Gut) bevorzugen
+    x *= stockBoost(r);                            // Vorräte aus Kühlschrank/Gefriertruhe verbrauchen (bald Ablaufendes zuerst)
     // Eiweißreiche Gerichte bevorzugen (Anteil der Kalorien aus Eiweiß; Ziel ≈ 30 %)
     const share = s.k ? s.p * 4 / s.k : 0;
     x *= Math.min(4, Math.max(0.2, (share / 0.2) ** 2));
@@ -886,6 +912,8 @@ function vHeute() {
   ${feast ? `<div class="card">${feastBox(t, false)}</div>` : ''}
   ${upcomingFeast ? `<div class="card info">🎉 <b>${feastOf(upcomingFeast).name}</b> ist ${(upcomingFeast - t) / 864e5 === 1 ? 'morgen' : 'übermorgen'} – an dem Tag ${feastOf(upcomingFeast).mode === 'tag' ? 'ist nichts geplant' : 'ist das Abendessen frei'}. Bis dahin einfach normal weiter nach Plan.</div>` : ''}
   ${shopReminder()}
+  ${goalHints(lastW, c)}
+  ${expiryCard()}
   ${backupReminder()}
   ${cycTodayChip()}
   <div class="card">
@@ -893,7 +921,9 @@ function vHeute() {
       ${stat(num(c.target) + ' kcal', 'Dein Tagesziel')}
       ${stat(num(lastW, 1) + ' kg', 'Aktuelles Gewicht')}
       ${stat((lost > 0 ? '−' : lost < 0 ? '+' : '') + num(Math.abs(lost), 1) + ' kg', 'Seit Start')}
-      ${stat(num(Math.max(0, lastW - S.profile.goal), 1) + ' kg', 'Noch bis zum Ziel')}
+      ${goalMode() === 'ab' ? stat(num(Math.max(0, lastW - S.profile.goal), 1) + ' kg', 'Noch bis zum Ziel')
+        : goalMode() === 'aufbau' ? stat(num(c.protein) + ' g', 'Eiweiß-Ziel (Aufbau)')
+        : stat((lastW - S.profile.goal > 0 ? '+' : '') + num(lastW - S.profile.goal, 1) + ' kg', 'Abstand zum Wunschgewicht')}
     </div>
   </div>
   <div class="grid">
@@ -1269,6 +1299,11 @@ const LEO_VOICE = 'voice/ingrid-2.json';
 let voiceClips = null, voiceLoading = null, vAudio = null, vQueue = [], vGen = 0;
 const useLeoVoice = () => (localStorage.getItem('fitplan_voice') || 'leo') === 'leo';
 const vHash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+// nur herunterladen (der Service Worker speichert die Datei), ohne sie schon zu öffnen – spart Speicher
+function prefetchVoice() {
+  if (!useLeoVoice() || voiceClips || !('caches' in window)) return;
+  caches.open('leo-voice').then(c => c.match(new Request(LEO_VOICE, { mode: 'same-origin' })).then(hit => { if (!hit) fetch(LEO_VOICE).catch(() => {}); })).catch(() => {});
+}
 function loadVoice() {
   if (voiceClips || voiceLoading || !useLeoVoice()) return voiceLoading;
   voiceLoading = fetch(LEO_VOICE).then(r => r.ok ? r.json() : null).then(j => { voiceClips = j; return j; }).catch(() => null).finally(() => { voiceLoading = null; });
@@ -1319,6 +1354,7 @@ function voiceCard() {
       <select id="rateSel">${[[0.85, 'ruhig'], [0.95, 'normal'], [1.05, 'flott']].map(([r, l]) => `<option value="${r}" ${Math.abs(rate - r) < 0.01 ? 'selected' : ''}>Tempo: ${l}</option>`).join('')}</select>
       <button class="btn" data-act="voiceTest">▶ Probe hören</button>
     </div>
+    <label class="row" style="margin-top:8px"><input type="checkbox" class="check" id="readHow" ${localStorage.getItem('fitplan_readhow') === '1' ? 'checked' : ''}> Anleitung bei jeder neuen Übung vorlesen (Ingrid)</label>
     <p class="small muted" style="margin-bottom:0"><b>Leo-Stimme:</b> fertig aufgenommene, natürliche Ansagen – werden beim ersten Training einmalig geladen (ca. 4 MB) und funktionieren danach auch offline. Alternativ die Stimme deines Handys:<br>
     <b>iPhone:</b> Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → z. B. „Anna (Erweitert)“ oder „Helena (Premium)“ laden.<br>
     <b>Android (z. B. Pixel):</b> Einstellungen → System → Sprachen → Sprachausgabe → ⚙️ bei „Sprachdienste von Google“ → Sprachdaten installieren → Deutsch (Deutschland) → Stimme wählen. Danach Chrome unter Einstellungen → Apps → Chrome → „Beenden erzwingen“, damit die neue Stimme geladen wird.</p></div>`;
@@ -1334,7 +1370,7 @@ function startRun(wk, di) {
   RUN = { wk, di, wo, steps: buildSteps(wo, wk, di), i: 0, left: 0, paused: false, sound: localStorage.getItem('fitplan_sound') !== '0', finished: false, startedAt: Date.now() };
   // Ton & Sprache müssen durch einen Tipp freigeschaltet werden (iOS)
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) { /* egal */ }
-  keepAwake(); loadVoice();
+  keepAwake(); loadVoice(); RUN.read = {}; if (localStorage.getItem('fitplan_readhow') === '1') loadHowto();
   document.body.classList.add('running');
   enterStep(0);
   RUN.timer = setInterval(tick, 250);
@@ -1350,6 +1386,11 @@ function enterStep(i) {
   else if (i === 0 && st.sec >= 600) text = ['Hallo, schön, dass du da bist! Wir starten mit:', `${st.n}.`, `${Math.round(st.sec / 60)} Minuten.`, pick(CHEER.start)];
   else if (i === 0) text = ['Hallo, schön, dass du da bist! Wir starten mit:', `${st.n} – ${dur} lang.`, pick(CHEER.start)];
   else text = [`${st.n} – ${dur} lang.`, st.kind === 'work' ? pick(CHEER.start) : ''];
+  // Anleitung beim ersten Mal einer Übung vorlesen (Einstellung „Anleitung vorlesen“)
+  if (localStorage.getItem('fitplan_readhow') === '1' && st.kind === 'work' && RUN.read && !RUN.read[st.n]) {
+    RUN.read[st.n] = 1; const how = st.howto ? st.so : (st.cues && st.cues.length > 1 ? st.cues : null);
+    if (how && Array.isArray(text)) text = text.concat(how);
+  }
   say(text);
   vibrate(st.kind === 'rest' ? [80] : [120, 60, 120]);
   renderRunner();
@@ -1438,7 +1479,7 @@ function renderRunner() {
     <div class="clock"><svg viewBox="0 0 190 190"><circle class="bg" cx="95" cy="95" r="84"/><circle class="fg" cx="95" cy="95" r="84" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - RUN.left / st.sec)}"/></svg><div class="t">${fmtClock(st.manual ? (Date.now() - RUN.startedAt) / 1000 : RUN.left)}</div></div>
     ${st.kind !== 'rest' && st.cues ? `<ul class="cues">${st.cues.map(c => `<li>${c}</li>`).join('')}</ul>` : ''}
     ${st.manual ? `<button class="btn primary done-btn" data-act="runNext">✓ Geschafft – weiter</button>` : ''}
-    ${st.howto ? `<details class="howto" ${RUN.howOpen ? 'open' : ''}><summary>📋 So geht's</summary><ol>${st.so.map(x => `<li>${x}</li>`).join('')}</ol><ul class="cues">${st.tip.map(x => `<li>💡 ${x}</li>`).join('')}</ul>${st.need ? `<p class="small">🧰 ${st.need}</p>` : ''}</details>` : ''}
+    ${st.howto ? `<details class="howto" ${RUN.howOpen ? 'open' : ''}><summary>📋 So geht's <button class="btn icon" data-say-text="${st.so.join('|').replace(/"/g, '&quot;')}" aria-label="Vorlesen">🔊</button></summary><ol>${st.so.map(x => `<li>${x}</li>`).join('')}</ol><ul class="cues">${st.tip.map(x => `<li>💡 ${x}</li>`).join('')}</ul>${st.need ? `<p class="small">🧰 ${st.need}</p>` : ''}</details>` : ''}
     ${st.kind === 'rest' && nx && nx.howto ? `<div class="howto"><b>So geht's:</b><ol>${nx.so.map(x => `<li>${x}</li>`).join('')}</ol></div>` : ''}
     ${st.q ? `<div class="vid"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(st.q)}" target="_blank" rel="noopener">▶ Video-Beispiele ansehen (YouTube)</a></div>` : ''}
     ${st.kind !== 'rest' && nx ? `<div class="next">Als Nächstes: ${nx.kind === 'rest' ? (RUN.steps[RUN.i + 2] ? RUN.steps[RUN.i + 2].n : 'Pause') : nx.n}</div>` : ''}
@@ -1480,7 +1521,7 @@ const startBtn = (wk, di, wo) => wo.type === 'ruhe' || WORKOUTS[wo.type].sport ?
   `<button class="btn primary" data-act="runStart" data-wk="${wk}" data-d="${di}">▶ ${wo.done ? 'Nochmal trainieren' : 'Training starten'}</button>`;
 
 function vTraining() {
-  setTimeout(loadVoice, 800); // Leo-Stimme schon vorab laden
+  setTimeout(prefetchVoice, 1500); // Leo-Stimme einmalig im Hintergrund herunterladen (wird erst beim Training geöffnet)
   const wos = ensureWo(week), w = currentWeight(), ti = week === weekKey(new Date()) ? todayIdx() : -1;
   const active = wos.filter(x => x.type !== 'ruhe'), acts = actsOfWeek(week);
   const mins = active.reduce((a, x) => a + Number(x.min), 0) + acts.reduce((a, x) => a + x.min, 0);
@@ -1727,13 +1768,15 @@ function vProfil() {
     result = `<div class="card"><h2>Deine Werte</h2><div class="stats">
       ${stat(num(c.bmi, 1), 'BMI · ' + bmiLabel(c.bmi))}
       ${stat(num(c.bmr) + ' kcal', 'Grundumsatz')}
-      ${stat(num(c.tdee) + ' kcal', 'Gesamtumsatz (Alltag)')}
+      ${stat(num(c.tdee) + ' kcal', 'Gesamtumsatz (inkl. Sport)')}
       ${stat(num(c.target) + ' kcal', 'Tagesziel')}
       ${stat(c.protein + ' g', 'Eiweiß/Tag')}
-      ${stat(goalRange(), 'Ziel voraussichtlich')}
+      ${goalMode() === 'ab' ? stat(goalRange(), 'Ziel voraussichtlich') : stat(GOALS.find(g => g[0] === goalMode())[1], 'Dein Ziel')}
     </div>
-    <p class="small muted" style="margin-bottom:0">Defizit ca. ${num(c.realDeficit)} kcal/Tag. Training kommt als Bonus dazu – die Kalorien musst du nicht „zurückessen“.
-    Die Prognose wird Woche für Woche mit sinkendem Bedarf berechnet; der spätere Wert rechnet einen realistischen Puffer ein (der Körper passt sich an, Feiertage, Alltag). Plateaus von 1–3 Wochen sind normal.</p></div>`;
+    <p class="small muted" style="margin-bottom:0">${goalMode() === 'ab' ? `Defizit ca. ${num(c.realDeficit)} kcal/Tag. Der Sport steckt schon in deiner Aktivitätsstufe – die angezeigten Trainings-Kalorien sind eine Schätzung und müssen nicht „zurückgegessen“ werden.
+    Die Prognose wird Woche für Woche mit sinkendem Bedarf berechnet; der spätere Wert rechnet einen realistischen Puffer ein. Plateaus von 1–3 Wochen sind normal.`
+    : goalMode() === 'halten' ? 'Gewicht halten: Du isst so viel, wie du verbrauchst. Schwankungen von ±1–2 kg sind normal (Wasser, Salz, Zyklus). Wiege dich weiter 1× pro Woche.'
+    : 'Muskelaufbau: leichter Überschuss von ca. 300 kcal und 2 g Eiweiß pro kg Körpergewicht. Ideal: 0,25–0,5 kg Zunahme pro Monat – mehr wäre vor allem Fett. Krafttraining 3× pro Woche ist dabei das Wichtigste.'}</p></div>`;
   }
   const saveBtn = S.profile ? '<div class="row" style="margin-top:12px"><button class="btn primary" data-stay="1">💾 Speichern</button></div>' : '';
   const chips = (name, sel) => `<div class="chips">${DAYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`;
@@ -1749,9 +1792,11 @@ function vProfil() {
       <label class="f">Alter (Jahre)<input type="number" name="age" min="16" max="99" value="${p.age}" inputmode="numeric" required></label>
       <label class="f">Größe (cm)<input type="number" name="height" min="120" max="230" value="${p.height}" inputmode="numeric" required></label>
       <label class="f">Gewicht heute (kg)<input type="number" name="weight" step="0.1" min="35" max="350" value="${S.profile ? currentWeight() : p.weight}" inputmode="decimal" required></label>
+      <label class="f">Mein Ziel ${sel('ziel', GOALS, goalMode(p))}</label>
       <label class="f">Zielgewicht (kg)<input type="number" name="goal" step="0.1" min="35" max="300" value="${p.goal}" inputmode="decimal" required></label>
-      <label class="f">Alltagsaktivität ${sel('activity', ACTIVITY, p.activity)}</label>
-      <label class="f">Abnehm-Tempo ${sel('rate', RATES, p.rate)}</label>
+      <label class="f">Aktivität inkl. Sport ${sel('activity', ACTIVITY, p.activity)}
+        <span class="small muted">Passend zu deinen Trainings- & Sporttagen: <b>${String(suggestActivity(p)).replace('.', ',')}</b> – ${(ACTIVITY.find(a => a[0] === suggestActivity(p)) || ['', ''])[1].split(':')[0]}</span></label>
+      <label class="f">Abnehm-Tempo ${sel('rate', RATES, p.rate)}<span class="small muted">gilt nur bei „Abnehmen“</span></label>
     </div>${saveBtn}</div>
     <div class="card${sx('food')}"><h2>Ernährung & Einkauf <span class="small muted">· gilt für den ganzen Haushalt</span></h2><div class="form-grid">
       <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
@@ -1891,7 +1936,7 @@ const genussTips = () => `<div class="card gtips"><h2>💡 Genießen ohne schlec
 const vFeste = () => `${vFeasts()}${genussCard()}${genussTips()}`;
 const vHaushalt = () => `${syncCard()}${myDevicesCard()}`;
 const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil,
-  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager() };
+  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager(), lexikon: () => vLexikon() };
 // Untere Leiste: die täglichen Bereiche, jeweils mit eigener dezenter Farbe
 const TABS = [['heute', 'Heute', '🏠', '#a8ee0c'], ['ernaehrung', 'Essen', '🥗', '#a8ee0c'], ['einkauf', 'Einkauf', '🛒', '#a8ee0c'], ['training', 'Training', '💪', '#a8ee0c'], ['fortschritt', 'Verlauf', '📈', '#a8ee0c']];
 // ☰-Menü: seltener genutzte Bereiche (Platz für Erweiterungen)
@@ -1900,6 +1945,7 @@ const DRAWER = [
   ['gesundheit', '❤️', 'Gesundheit', '#a8ee0c', () => true],
   ['arzt', '🩺', 'Arzttermine & Impfungen', '#a8ee0c', () => true],
   ['lager', '🧊', 'Kühlschrank & Vorrat', '#a8ee0c', () => true],
+  ['lexikon', '📚', 'Übungs-Lexikon', '#a8ee0c', () => true],
   ['rezepte', '📖', 'Rezeptbuch', '#a8ee0c', () => true],
   ['feste', '🎉', 'Genusstage & Feiern', '#a8ee0c', () => true],
   ['haushalt', '👥', 'Haushalt & Geräte', '#a8ee0c', () => true],
@@ -2183,6 +2229,12 @@ document.addEventListener('click', async e => {
     }
     case 'runStart': startRun(t.dataset.wk, di); return;
     case 'golager': go('lager'); return;
+    case 'setZiel': S.profile.ziel = t.dataset.m; save(); toast(t.dataset.m === 'halten' ? '⚖️ Ab jetzt: Gewicht halten.' : '💪 Ab jetzt: Muskelaufbau (+300 kcal, mehr Eiweiß).'); celebrate(); break;
+    case 'setAct': {
+      const v = Number(t.dataset.v); localStorage.setItem('fitplan_acthint_' + suggestActivity(), '1');
+      if (v) { S.profile.activity = v; save(); toast(`🏃 Aktivität ${String(v).replace('.', ',')} übernommen – neues Ziel: ${num(calc().target)} kcal.`); }
+      break;
+    }
     case 'leoFb': {
       const d = Number(t.dataset.d), lv = Math.max(0, Math.min(2, leoLv() + d));
       if (S.profile) S.profile.bw = lv;
@@ -2310,6 +2362,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act, di = Number(t.dataset.d);
+  if (t.id === 'readHow') { localStorage.setItem('fitplan_readhow', t.checked ? '1' : '0'); if (t.checked) loadHowto(); toast(t.checked ? '🔊 Ingrid liest die Anleitung bei jeder neuen Übung vor.' : 'Anleitung wird nicht mehr vorgelesen.'); return; }
   if (t.id === 'voiceSel' || t.id === 'rateSel') {
     localStorage.setItem(t.id === 'voiceSel' ? 'fitplan_voice' : 'fitplan_rate', t.value);
     speak('So klinge ich. Bereit fürs Training?');
@@ -2394,7 +2447,7 @@ document.addEventListener('submit', e => {
     save(); render(); toast('⚖️ Gewicht gespeichert.');
     // Erfolgs-Moment: Ziel erreicht oder neue 5-kg-Marke geknackt
     const mark = x => Math.floor((startW - x) / 5);
-    if (w <= S.profile.goal && bestBefore > S.profile.goal) celebrate('🏆 Zielgewicht erreicht – unglaublich stark!');
+    if (goalMode() === 'ab' && w <= S.profile.goal && bestBefore > S.profile.goal) celebrate('🏆 Zielgewicht erreicht – unglaublich stark!');
     else if (w < bestBefore && mark(w) > mark(bestBefore) && mark(w) > 0) celebrate(`🎉 −${mark(w) * 5} kg geschafft!`);
   } else if (e.target.id === 'pform') {
     const old = S.profile;
@@ -2404,12 +2457,12 @@ document.addEventListener('submit', e => {
       mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
       breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', kids: fd.get('kids') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
-      pic: old ? old.pic : undefined, ks: fd.get('ks') || 'leo',
+      pic: old ? old.pic : undefined, ks: fd.get('ks') || 'leo', ziel: fd.get('ziel') || 'ab',
       bw: fd.get('bw') != null ? Math.max(0, Math.min(2, +fd.get('bw'))) : (old && old.bw != null ? old.bw : fd.get('level') === 'fort' ? 1 : 0),
       hiit: fd.get('hiit') === '1', pilates: fd.get('pil') === '1', athletik: fd.get('ath') === '1', mobil: fd.get('mob') === '1', trainTime: String(fd.get('ttime') || '18:00'), vbDays: fd.getAll('vb').map(Number), beachDays: fd.getAll('bv').map(Number), season: fd.get('season') !== '0',
     };
     if (!p.shopDays.length) p.shopDays = [5];
-    if (p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
+    if (p.ziel === 'ab' && p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
     S.profile = p;
     if (!S.weights.length || Math.abs(currentWeight() - p.weight) > 0.01) {
       const d = iso(new Date());

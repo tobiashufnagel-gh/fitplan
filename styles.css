@@ -951,3 +951,30 @@ html.light .drawer .dpanel { background: #fff !important; color: #161b17; }
 html.light .ditem { color: #161b17 !important; }
 html.light .amp.m { color: #8a5a00 !important; } html.light .amp.n, html.light .smic, html.light .gimg.ph { background: #eef2ec !important; color: #161b17 !important; }
 html.light .amp.g { color: #3d7000 !important; }
+
+#splash p { font-size: 1.15rem; animation-duration: 1.4s; }
+#splash.out { transition-duration: .7s; }
+
+
+.mhdin{width:auto;max-width:128px;padding:4px 6px;font-size:.8rem}
+.stockrow .tag.warn{margin-left:4px}
+
+.lxlevels { display: grid; gap: 6px; margin: 8px 0; }
+.lxlv { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 10px; border: 1px solid var(--line); }
+.lxlv.on { border-color: var(--accent); }
+.lxbody h3 { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
+
+/* 2.5 Übungsfiguren als Silhouetten */
+:root { --fig: #eef3f1; --fig2: #7d888e; --figj: #eef3f1; }
+html.light { --fig: #1d2521; --fig2: #9aa5a0; }
+.anim line:not(.ground) { stroke: var(--fig) !important; stroke-linecap: round; }
+.anim line.far { stroke: var(--fig2) !important; opacity: 1 !important; }
+.anim .torso { stroke-width: 23 !important; } .anim .neck { stroke-width: 9 !important; }
+.anim .thigh { stroke-width: 15 !important; } .anim .shin { stroke-width: 12 !important; }
+.anim .uarm { stroke-width: 11 !important; } .anim .farm { stroke-width: 9 !important; }
+.anim .jt { fill: var(--fig); } .anim .jt.far { fill: var(--fig2); }
+.anim .jt.hip { fill: var(--fig); } .anim .jt.foot { fill: var(--accent); } .anim .jt.far.foot { fill: var(--fig2); }
+.anim .head { fill: var(--fig) !important; stroke: none !important; }
+.anim .ground { stroke: var(--line) !important; }
+.anim .mat { fill: rgba(168, 238, 12, .35) !important; }
+.anim .wt { fill: var(--accent) !important; }

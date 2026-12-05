@@ -366,11 +366,14 @@ const PROPS = {
   table: '<path d="M36 70H158M44 70V150M150 70V150" class="prop"/>',
 };
 
-// Zeichenreihenfolge: hintere Gliedmaßen, Rumpf, vordere Gliedmaßen, Kopf
+// Silhouetten-Zeichnung: hintere Körperseite, Rumpf, vordere Seite; Gelenke als runde Verbindungen
 const SEGS = [
-  ['p', 'k2', 'leg far'], ['k2', 'f2', 'leg far'], ['s', 'e2', 'arm far'], ['e2', 'w2', 'arm far'],
-  ['s', 'p', 'torso'], ['p', 'k1', 'leg'], ['k1', 'f1', 'leg'], ['s', 'e1', 'arm'], ['e1', 'w1', 'arm'],
+  ['p', 'k2', 'thigh far'], ['k2', 'f2', 'shin far'], ['s', 'e2', 'uarm far'], ['e2', 'w2', 'farm far'],
+  ['s', 'p', 'torso'], ['s', 'h', 'neck'],
+  ['p', 'k1', 'thigh'], ['k1', 'f1', 'shin'], ['s', 'e1', 'uarm'], ['e1', 'w1', 'farm'],
 ];
+const JOINTS = [['k2', 'far', 7], ['f2', 'far foot', 6], ['e2', 'far', 5.5], ['w2', 'far', 5], ['p', 'hip', 11.5], ['s', 'sh', 10],
+  ['k1', '', 7.5], ['f1', 'foot', 6.5], ['e1', '', 6], ['w1', '', 5.5]];
 const fullPose = p => ({ ...p, k2: p.k2 || p.k1, f2: p.f2 || p.f1, e2: p.e2 || p.e1, w2: p.w2 || p.w1 });
 
 // Liefert das SVG einer Übungsanimation; size = 'big' | 'small'
@@ -379,36 +382,52 @@ function animSvg(key, size = 'big') {
   if (!a) return '';
   const p = fullPose(a.poses[0]);
   const lines = SEGS.map(([a1, b1, cls], i) => `<line data-i="${i}" class="${cls}" x1="${p[a1][0]}" y1="${p[a1][1]}" x2="${p[b1][0]}" y2="${p[b1][1]}"/>`).join('');
+  const joints = JOINTS.map(([j, cls, r]) => `<circle data-j="${j}" class="jt ${cls}" cx="${p[j][0]}" cy="${p[j][1]}" r="${r}"/>`);
+  const far = joints.filter(x => x.includes('far')).join(''), near = joints.filter(x => !x.includes('far')).join('');
   const wt = a.prop === 'weight' ? `<rect class="wt" x="${p.w1[0] - 6}" y="${p.w1[1] - 3}" width="12" height="16" rx="3"/>` : '';
+  // hintere Gelenke vor dem Rumpf zeichnen, vordere danach
+  const L = lines.split('/>'), back = L.slice(0, 4).join('/>') + '/>', rest = L.slice(4).join('/>');
   return `<svg class="anim ${size}" data-anim="${key}" viewBox="0 0 200 160" aria-hidden="true">
     <line x1="10" y1="153" x2="190" y2="153" class="ground"/>${PROPS[a.prop] || ''}
-    ${lines}${wt}<circle class="head" cx="${p.h[0]}" cy="${p.h[1]}" r="11"/></svg>`;
+    ${back}${far}${rest}${near}${wt}<circle class="head" cx="${p.h[0]}" cy="${p.h[1]}" r="12"/></svg>`;
 }
 
-// Eine gemeinsame Animationsschleife für alle sichtbaren Figuren (weiches Hin und Her)
+/* Eine gemeinsame, sparsame Animationsschleife:
+   nur sichtbare Figuren bewegen, ca. 30 Bilder/s, Pause im Hintergrund, Elemente werden zwischengespeichert. */
 const CYCLE = 2600;
-function animFrame(t) {
-  const svgs = document.querySelectorAll('svg.anim[data-anim]');
-  if (svgs.length) {
-    const u = 0.5 - 0.5 * Math.cos((t % CYCLE) / CYCLE * 2 * Math.PI); // 0 → 1 → 0, sanft beschleunigt
-    for (const svg of svgs) {
-      if (svg.closest('.paused')) continue;
-      const a = ANIM[svg.dataset.anim];
-      if (!a || a.poses.length < 2) continue;
-      const A = fullPose(a.poses[0]), B = fullPose(a.poses[1]);
-      const P = k => [A[k][0] + (B[k][0] - A[k][0]) * u, A[k][1] + (B[k][1] - A[k][1]) * u];
-      const lines = svg.querySelectorAll('line[data-i]');
-      SEGS.forEach(([a1, b1], i) => {
-        const l = lines[i], p1 = P(a1), p2 = P(b1);
-        l.setAttribute('x1', p1[0].toFixed(1)); l.setAttribute('y1', p1[1].toFixed(1));
-        l.setAttribute('x2', p2[0].toFixed(1)); l.setAttribute('y2', p2[1].toFixed(1));
-      });
-      const h = P('h'), head = svg.querySelector('.head');
-      head.setAttribute('cx', h[0].toFixed(1)); head.setAttribute('cy', h[1].toFixed(1));
-      const wt = svg.querySelector('.wt');
-      if (wt) { const w = P('w1'); wt.setAttribute('x', (w[0] - 6).toFixed(1)); wt.setAttribute('y', (w[1] - 3).toFixed(1)); }
-    }
+const animVisible = new Set();
+const animIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) animVisible.add(e.target); else animVisible.delete(e.target); })) : null;
+const animAll = document.getElementsByClassName('anim');
+let animLast = 0;
+function animRefs(svg) {
+  if (!svg._r) {
+    svg._r = { lines: svg.querySelectorAll('line[data-i]'), joints: svg.querySelectorAll('circle[data-j]'), head: svg.querySelector('.head'), wt: svg.querySelector('.wt') };
+    if (animIO) animIO.observe(svg); else animVisible.add(svg);
   }
+  return svg._r;
+}
+function animFrame(t) {
   requestAnimationFrame(animFrame);
+  if (document.hidden || t - animLast < 33) return;
+  animLast = t;
+  for (const svg of animAll) if (!svg._r && svg.dataset.anim) animRefs(svg); // neu gezeichnete Figuren anmelden
+  if (!animVisible.size) return;
+  const u = 0.5 - 0.5 * Math.cos((t % CYCLE) / CYCLE * 2 * Math.PI); // 0 → 1 → 0, sanft beschleunigt
+  for (const svg of animVisible) {
+    if (!svg.isConnected) { animVisible.delete(svg); if (animIO) animIO.unobserve(svg); continue; }
+    if (svg.closest('.paused')) continue;
+    const a = ANIM[svg.dataset.anim];
+    if (!a || a.poses.length < 2) continue;
+    const A = fullPose(a.poses[0]), B = fullPose(a.poses[1]), r = svg._r;
+    const P = k => [A[k][0] + (B[k][0] - A[k][0]) * u, A[k][1] + (B[k][1] - A[k][1]) * u];
+    SEGS.forEach(([a1, b1], i) => {
+      const l = r.lines[i], p1 = P(a1), p2 = P(b1);
+      l.setAttribute('x1', p1[0].toFixed(1)); l.setAttribute('y1', p1[1].toFixed(1));
+      l.setAttribute('x2', p2[0].toFixed(1)); l.setAttribute('y2', p2[1].toFixed(1));
+    });
+    for (const c of r.joints) { const q = P(c.dataset.j); c.setAttribute('cx', q[0].toFixed(1)); c.setAttribute('cy', q[1].toFixed(1)); }
+    const h = P('h'); r.head.setAttribute('cx', h[0].toFixed(1)); r.head.setAttribute('cy', h[1].toFixed(1));
+    if (r.wt) { const w = P('w1'); r.wt.setAttribute('x', (w[0] - 6).toFixed(1)); r.wt.setAttribute('y', (w[1] - 3).toFixed(1)); }
+  }
 }
 requestAnimationFrame(animFrame);

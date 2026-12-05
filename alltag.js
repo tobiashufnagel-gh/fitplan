@@ -73,6 +73,43 @@ function defaultLoc(k) {
   if (i.cat === 'obst' && VORRAT_OBST.test(i.n)) return 'vorrat';
   return LOC_BY_CAT[i.cat] || 'vorrat';
 }
+// Haltbarkeit (grobe Richtwerte in Tagen) – lässt sich je Artikel anpassen
+function shelfDays(k, loc) {
+  const i = ING[k] || {}, n = (i.n || '').toLowerCase();
+  if (loc === 'tk') return 90;
+  if (loc === 'vorrat') return /kartoffel|zwiebel|knoblauch|kürbis/.test(n) ? 30 : /banane|apfel|birne|tomate/.test(n) ? 7 : /brot|brötchen|baguette/.test(n) ? 4 : 180;
+  if (i.cat === 'fleisch') return /tofu/.test(n) ? 7 : /schinken|salami|räucher|speck/.test(n) ? 10 : 2;
+  if (i.cat === 'milch') return /ei\b|eier/.test(n) ? 21 : /käse|parmesan|gouda|feta|halloumi/.test(n) ? 14 : 7;
+  if (i.cat === 'obst') return /beere|himbeer|erdbeer|salat|spinat|rucola|kräuter|petersilie|basilikum|pilz|champignon/.test(n) ? 3 : 7;
+  return 14;
+}
+const estMhd = (k, loc) => iso(addDays(today(), shelfDays(k, loc)));
+const newStock = (k, g, loc) => { loc = loc || defaultLoc(k); return { g: g == null ? null : Math.round(g), loc, d: iso(today()), mhd: estMhd(k, loc) }; };
+const daysLeft = s => s && s.mhd && !s.always ? Math.round((parse(s.mhd) - today()) / 864e5) : null;
+function mhdBadge(s) {
+  const d = daysLeft(s); if (d == null) return '';
+  if (d < 0) return '<span class="tag warn">abgelaufen?</span>';
+  if (d === 0) return '<span class="tag warn">heute verbrauchen</span>';
+  if (d <= 2) return `<span class="tag warn">noch ${d} ${d === 1 ? 'Tag' : 'Tage'}</span>`;
+  return '';
+}
+// Wochenplan: Rezepte bevorzugen, die Frisches aus Kühlschrank/Gefriertruhe verbrauchen (bald Ablaufendes besonders)
+function stockBoost(r) {
+  if (!S.stock || !r || !r.ing) return 1;
+  let f = 0, e = 0;
+  for (const [k] of r.ing) {
+    const s = S.stock[k]; if (!s || s.always || s.loc === 'vorrat') continue;
+    f++; const d = daysLeft(s); if (d != null && d <= 3) e++;
+  }
+  return Math.min(6, 1 + 0.7 * f + 1.8 * e);
+}
+// Bald ablaufende Lebensmittel (für „Heute“ und das Lager)
+const expiringSoon = (days = 2) => Object.entries(S.stock || {}).filter(([k, s]) => ING[k] && daysLeft(s) != null && daysLeft(s) <= days).sort((a, b) => daysLeft(a[1]) - daysLeft(b[1]));
+function expiryCard() {
+  const list = expiringSoon(2); if (!list.length) return '';
+  return `<div class="card warnbox no-print">⏳ <b>Bald verbrauchen:</b> ${list.slice(0, 5).map(([k, s]) => `${ING[k].n} <span class="small muted">(${daysLeft(s) < 0 ? 'abgelaufen?' : daysLeft(s) === 0 ? 'heute' : daysLeft(s) === 1 ? 'morgen' : 'in ' + daysLeft(s) + ' Tagen'})</span>`).join(', ')}
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="golager">🍳 Rezeptideen</button><button class="btn" data-st="replan">🎲 Plan ab morgen anpassen</button></div></div>`;
+}
 const stockOn = () => !!(S.stock && Object.keys(S.stock).length);
 const stockOf = k => (S.stock && S.stock[k]) || null;
 // verfügbare Menge (Infinity = „habe ich immer da“ bzw. vorhanden ohne Mengenangabe)
@@ -80,8 +117,8 @@ const stockAmt = k => { const s = stockOf(k); if (!s) return 0; if (s.always || 
 function stockPut(k, g, loc) {
   S.stock = S.stock || {};
   const s = S.stock[k];
-  if (s) { if (s.g != null && !s.always) s.g = Math.max(0, s.g + g); if (loc) s.loc = loc; }
-  else if (g > 0) S.stock[k] = { g: Math.round(g), loc: loc || defaultLoc(k), d: iso(today()) };
+  if (s) { if (s.g != null && !s.always) s.g = Math.max(0, s.g + g); if (loc) s.loc = loc; if (g > 0 && !s.mhd && !s.always) s.mhd = estMhd(k, s.loc); }
+  else if (g > 0) S.stock[k] = newStock(k, g, loc);
   if (S.stock[k] && S.stock[k].g != null && S.stock[k].g <= 0 && !S.stock[k].always) delete S.stock[k];
 }
 // Zutaten einer geplanten Mahlzeit (alle Personen im Haushalt)
@@ -145,10 +182,11 @@ let stockLoc = 'kuehl', stockQ = '';
 function vLager() {
   stockCloseDays();
   const all = Object.entries(S.stock || {}).filter(([k]) => ING[k]);
-  const by = l => all.filter(([, s]) => s.loc === l).sort((a, b) => ING[a[0]].n.localeCompare(ING[b[0]].n));
+  const by = l => all.filter(([, s]) => s.loc === l).sort((a, b) => (daysLeft(a[1]) ?? 999) - (daysLeft(b[1]) ?? 999) || ING[a[0]].n.localeCompare(ING[b[0]].n));
   const row = ([k, s]) => `<div class="stockrow ${s.always ? 'always' : ''}">
-      <span class="sn"><b>${ING[k].n}</b><span class="small muted">${s.always ? '✓ immer da' : s.g == null ? 'vorhanden' : fmtAmount(k, Math.round(s.g)) + (ING[k].pc ? ' · ' + fmtPieces(k, s.g) : '')}</span></span>
+      <span class="sn"><b>${ING[k].n}</b> ${mhdBadge(s)}<span class="small muted">${s.always ? '✓ immer da' : s.g == null ? 'vorhanden' : fmtAmount(k, Math.round(s.g)) + (ING[k].pc ? ' · ' + fmtPieces(k, s.g) : '')}</span></span>
       ${s.always || s.g == null ? '' : `<button class="btn icon" data-st="minus" data-k="${k}" aria-label="weniger">−</button><button class="btn icon" data-st="plus" data-k="${k}" aria-label="mehr">＋</button>`}
+      ${s.always ? '' : `<input type="date" class="mhdin" data-st="mhd" data-k="${k}" value="${s.mhd || ''}" title="Haltbar bis" aria-label="Haltbar bis">`}
       <select data-st="move" data-k="${k}" aria-label="Lagerort">${Object.entries(LOCS).map(([l, [i]]) => `<option value="${l}" ${l === s.loc ? 'selected' : ''}>${i}</option>`).join('')}</select>
       <button class="btn icon" data-st="del" data-k="${k}" aria-label="Aufgebraucht">✕</button></div>`;
   const q = stockQ.trim().toLowerCase();
@@ -156,6 +194,7 @@ function vLager() {
   const cooks = leftoverRecipes();
   return `<h1>🧊 Kühlschrank & Vorrat</h1>
   <div class="card">
+    ${expiryCard()}
     <p class="small muted" style="margin-top:0">Was du einkaufst, wird automatisch einsortiert. Was hier liegt, ist auf der Einkaufsliste <b>schon abgehakt</b>. Gegessene bzw. vergangene Mahlzeiten werden automatisch abgezogen.</p>
     <div class="seg">${Object.entries(LOCS).map(([l, [i, n]]) => `<button class="btn ${stockLoc === l ? 'on' : ''}" data-st="tab" data-l="${l}">${i} ${n.split(' ')[0]} <span class="muted">${by(l).length}</span></button>`).join('')}</div>
     <div class="stocklist">${by(stockLoc).map(row).join('') || emptyBox(`${LOCS[stockLoc][1]} ist noch leer`, `Einfach einkaufen und abhaken – Leo sortiert automatisch ein. Oder unten suchen bzw. scannen${stockLoc === 'vorrat' ? ' und Dinge mit ∞ als „immer da“ markieren' : ''}.`, LOCS[stockLoc][0])}</div>
@@ -171,6 +210,8 @@ function vLager() {
   </div>
   <div class="card">
     <h2>🍳 Was koche ich mit meinen Vorräten?</h2>
+    <p class="small muted" style="margin-top:0">Leo plant Gerichte mit Frischem aus Kühlschrank & Gefriertruhe automatisch bevorzugt ein – bald Ablaufendes zuerst.</p>
+    <div class="row" style="margin-bottom:6px"><button class="btn" data-st="replan">🎲 Plan ab morgen an Vorräte anpassen</button></div>
     ${cooks.length ? cooks.map(([r, have, miss]) => `<button class="leftrow" data-act="recipeView" data-id="${r.id}">
         <b>${r.n}</b><span class="small muted">${have.length} von ${have.length + miss.length} Zutaten da${miss.length ? ' · fehlt: ' + miss.slice(0, 3).map(k => ING[k].n).join(', ') : ' · alles da ✓'}</span>
         <span class="small" style="color:var(--accent)">${have.slice(0, 4).map(k => ING[k].n).join(', ')}</span></button>`).join('')
@@ -199,13 +240,24 @@ document.addEventListener('click', e => {
   const k = b.dataset.k, s = k && stockOf(k);
   switch (b.dataset.st) {
     case 'tab': stockLoc = b.dataset.l; break;
+    case 'replan': {
+      if (!confirm('Essensplan ab morgen neu planen? Heute und vergangene Tage bleiben. Gerichte mit Vorräten (besonders bald ablaufenden) kommen zuerst dran.')) return;
+      const cur = weekKey(new Date()), td = iso(today());
+      for (const wk of Object.keys(S.meals)) {
+        if (wk < cur) continue;
+        if (wk > cur) { delete S.meals[wk]; continue; }
+        const old = S.meals[wk]; genMeals(wk);
+        S.meals[wk].days.forEach((d, i) => { if (iso(addDays(parse(wk), i)) <= td) S.meals[wk].days[i] = old.days[i]; });
+      }
+      save(); toast('🎲 Ab morgen neu geplant – Vorräte zuerst.'); break;
+    }
     case 'plus': if (s) s.g = Math.round(s.g + stepFor(k)); save(); break;
     case 'minus': if (s) { s.g = Math.max(0, Math.round(s.g - stepFor(k))); if (!s.g) delete S.stock[k]; } save(); break;
     case 'del': if (s) { const old = { ...s }; delete S.stock[k]; save(); undoToast(`${ING[k].n} entfernt.`, () => { S.stock[k] = old; save(); keepRender(); }); } break;
     case 'add': {
       const inp = document.querySelector(`[data-st="amt"][data-k="${k}"]`), g = +(inp && inp.value) || 0;
       S.stock = S.stock || {};
-      if (S.stock[k]) { if (g) stockPut(k, g); } else S.stock[k] = { g: g || null, loc: defaultLoc(k), d: iso(today()) };
+      if (S.stock[k]) { if (g) stockPut(k, g); } else S.stock[k] = newStock(k, g || null);
       stockLoc = S.stock[k].loc; save(); toast(`${LOCS[S.stock[k].loc][0]} ${ING[k].n} hinzugefügt.`); break;
     }
     case 'always': S.stock = S.stock || {}; S.stock[k] = { g: null, loc: 'vorrat', always: true, d: iso(today()) }; stockLoc = 'vorrat'; save(); toast(`∞ ${ING[k].n}: immer da – nicht mehr auf der Einkaufsliste.`); break;
@@ -215,7 +267,9 @@ document.addEventListener('click', e => {
 });
 const stepFor = k => ING[k].pc || (ING[k].u === 'ml' ? 100 : 50);
 document.addEventListener('change', e => {
-  const t = e.target; if (t.dataset && t.dataset.st === 'move') { const s = stockOf(t.dataset.k); if (s) { s.loc = t.value; save(); keepRender(); } }
+  const t = e.target;
+  if (t.dataset && t.dataset.st === 'move') { const s = stockOf(t.dataset.k); if (s) { const from = s.loc; s.loc = t.value; if (!s.always) s.mhd = t.value === 'tk' ? estMhd(t.dataset.k, 'tk') : from === 'tk' ? estMhd(t.dataset.k, t.value) : s.mhd; save(); keepRender(); } }
+  if (t.dataset && t.dataset.st === 'mhd') { const s = stockOf(t.dataset.k); if (s) { s.mhd = t.value || undefined; save(); keepRender(); } }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset || t.dataset.st !== 'q') return;
@@ -289,7 +343,7 @@ async function scanFound(code) {
   if (f) f.onsubmit = ev => {
     ev.preventDefault(); const g = +new FormData(f).get('g') || 0;
     if (mode === 'snack') { snackAdd(scanCtx.d, p.n, p.k100 * g / 100, p.p100 * g / 100); toast(`🍪 ${p.n} eingetragen (${Math.round(p.k100 * g / 100)} kcal).`); }
-    else if (ing) { S.stock = S.stock || {}; if (S.stock[ing]) stockPut(ing, g); else S.stock[ing] = { g: g || null, loc: defaultLoc(ing), d: iso(today()) }; save(); toast(`${LOCS[S.stock[ing].loc][0]} ${ING[ing].n} eingelagert.`); }
+    else if (ing) { S.stock = S.stock || {}; if (S.stock[ing]) stockPut(ing, g); else S.stock[ing] = newStock(ing, g || null); save(); toast(`${LOCS[S.stock[ing].loc][0]} ${ING[ing].n} eingelagert.`); }
     stopScan(); scanCtx = null; keepRender();
   };
 }
@@ -326,7 +380,7 @@ const emptyBox = (title, tip, icon = '') => `<div class="emptybox"><img src="ima
   const el = document.getElementById('splash'); if (!el) return;
   if (sessionStorage.getItem('fitplan_splash')) { el.remove(); return; }
   sessionStorage.setItem('fitplan_splash', '1');
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, 1100);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 700); }, 2500);
 })();
 
 /* ---------- Fehler-Melder ---------- */
@@ -385,3 +439,66 @@ function backupReminder() {
   return `<div class="card info no-print">💾 <b>Zeit für eine Sicherung</b> – ${last ? 'die letzte ist über einen Monat her' : 'du hast noch keine'}. Das Backup enthält alles inkl. Fortschrittsfotos.
     <div class="row" style="margin-top:8px"><button class="btn primary" data-act="export">💾 Jetzt sichern</button><button class="btn" data-act="backupLater">Später</button></div></div>`;
 }
+
+/* ---------- Übungs-Lexikon ---------- */
+const LEX_GROUPS = [
+  ['🍑 Beine & Po', ['kniebeuge', 'ausfallR', 'seitAusfall', 'kreuzheben1', 'bruecke', 'ausfallHoch', 'stuhlKnie', 'stepup']],
+  ['💪 Oberkörper', ['tuerziehen', 'liegestuetz', 'schultern', 'handtuchCurl', 'dips', 'stuhlPush']],
+  ['🧱 Bauch & Rumpf', ['schaukeln', 'beinscheren', 'hueftheben', 'fallschirm', 'beinheber', 'twist', 'crunch', 'unterarm', 'seestern']],
+  ['🔥 Ganzkörper & Puls', ['skorpion', 'bergsteiger', 'hampelmann']],
+  ['🪑 Im Sitzen', ['sitzKnie', 'sitzStreck']],
+  ['🧘 Beweglichkeit', ['hueftkreis', 'schulterSeite', 'hundKnie', 'knieAusfall', 'zDehnung', 'graetsche', 'skorpionDehn']],
+];
+let lexQ = '';
+const lexEsc = s => String(s).replace(/"/g, '&quot;');
+function lexLeo(k) {
+  const e = LEO_EX[k]; if (!e) return '';
+  const lv = typeof leoLv === 'function' ? leoLv() : 0;
+  const levels = e.n.map((n, i) => `<div class="lxlv ${i === Math.min(lv, e.n.length - 1) ? 'on' : ''}">${animSvg(e.a[Math.min(i, e.a.length - 1)], 'small')}<span><span class="small muted">${e.n.length > 1 ? LEO_LEVELS[i] : 'Ruhig & langsam'}</span><br><b>${n}</b></span></div>`).join('');
+  return `<details class="leoex lexitem" data-q="${lexEsc((e.n.join(' ') + ' ' + e.so.join(' ')).toLowerCase())}"><summary>${animSvg(e.a[Math.min(lv, e.a.length - 1)], 'small')}<span class="lxn"><b>${e.n[Math.min(lv, e.n.length - 1)]}</b><span class="small muted">${e.n.length > 1 ? '3 Stufen' : 'Mobilität'}${e.side ? ' · beide Seiten' : ''}${e.need ? ' · 🧰 ' + e.need : ''}</span></span></summary>
+    <div class="lxbody">${animSvg(e.a[Math.min(lv, e.a.length - 1)])}
+      <div class="lxlevels">${levels}</div>
+      <h3>So geht's <button class="btn icon" data-say="${k}" aria-label="Vorlesen">🔊</button></h3>
+      <ol>${e.so.map(x => `<li>${x}</li>`).join('')}</ol>
+      ${e.soPro ? `<p class="small"><b>Profi-Variante:</b></p><ol>${e.soPro.map(x => `<li>${x}</li>`).join('')}</ol>` : ''}
+      <ul class="tips">${(e.tip || []).map(x => `<li>💡 ${x}</li>`).join('')}</ul>
+      <a class="small" href="https://www.youtube.com/results?search_query=${encodeURIComponent(e.q || e.n[0])}" target="_blank" rel="noopener">▶ Video-Beispiele ansehen</a></div></details>`;
+}
+function lexSimple(name, anim, cues, extra = '') {
+  return `<details class="leoex lexitem" data-q="${lexEsc((name + ' ' + cues.join(' ')).toLowerCase())}"><summary>${animSvg(anim, 'small')}<span class="lxn"><b>${name}</b><span class="small muted">${extra}</span></span></summary>
+    <div class="lxbody">${animSvg(anim)}<h3>Darauf achten <button class="btn icon" data-say-text="${lexEsc(cues.join('|'))}" aria-label="Vorlesen">🔊</button></h3><ul class="tips">${cues.map(x => `<li>💡 ${x}</li>`).join('')}</ul></div></details>`;
+}
+function vLexikon() {
+  const seen = new Set(), more = [];
+  const add = (name, anim, cues, extra) => { if (seen.has(name)) return; seen.add(name); more.push(lexSimple(name, anim, cues || [], extra)); };
+  KRAFT.concat(ATHLETIK).forEach(s => s.ex.forEach(e => add(e[0], e[4].a[0], e[4].cues, s.n)));
+  return `<h1>📚 Übungs-Lexikon</h1>
+  <div class="card"><input type="search" id="lexq" value="${lexEsc(lexQ)}" placeholder="Übung suchen, z. B. Türziehen, Plank, Hüfte …" autocomplete="off" style="width:100%">
+    <p class="small muted" style="margin-bottom:0">Alle Übungen mit Figur, Anleitung und Stufen. Antippen zum Aufklappen, 🔊 liest die Anleitung vor.</p></div>
+  ${LEX_GROUPS.map(([g, ks]) => `<div class="card lexgroup"><h2>${g}</h2>${ks.map(lexLeo).join('')}</div>`).join('')}
+  <div class="card lexgroup"><h2>🏋️ Kraft mit Flaschen & Athletik</h2>${more.join('')}</div>
+  <div class="card lexgroup"><h2>🔥 HIIT</h2>${HIIT_EX.map(e => lexSimple(e[1], e[2], e[3], 'Einsteiger: ' + e[0])).join('')}</div>
+  <div class="card lexgroup"><h2>🤸 Pilates & Yoga</h2>${(() => { const s2 = new Set(); return PILATES.concat(MOBIL).flatMap(x => x.ex).filter(e => !s2.has(e[0]) && s2.add(e[0])).map(e => lexSimple(e[0], e[2], e[3], e[1] + ' Sek.')).join(''); })()}</div>`;
+}
+function lexFilter() {
+  const q = lexQ.trim().toLowerCase();
+  document.querySelectorAll('.lexitem').forEach(d => { d.style.display = !q || d.dataset.q.includes(q) ? '' : 'none'; });
+  document.querySelectorAll('.lexgroup').forEach(g => { g.style.display = [...g.querySelectorAll('.lexitem')].some(d => d.style.display !== 'none') ? '' : 'none'; });
+}
+document.addEventListener('input', e => { if (e.target.id === 'lexq') { lexQ = e.target.value; lexFilter(); } });
+
+/* ---------- Anleitungen vorlesen (Ingrid) ---------- */
+const LEO_HOWTO = 'voice/ingrid-anleitung-1.json';
+let howLoading = null, howLoaded = false;
+function loadHowto() {
+  if (howLoaded || howLoading) return howLoading || Promise.resolve();
+  howLoading = (loadVoice() || Promise.resolve()).then(() => fetch(LEO_HOWTO)).then(r => r.ok ? r.json() : {}).then(j => { voiceClips = Object.assign(voiceClips || {}, j); howLoaded = true; }).catch(() => {}).finally(() => { howLoading = null; });
+  return howLoading;
+}
+async function readHowto(parts) { await loadHowto(); speak(parts); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-say],[data-say-text]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const parts = b.dataset.say ? LEO_EX[b.dataset.say].so : b.dataset.sayText.split('|');
+  readHowto(parts);
+}, true);

@@ -1,6 +1,7 @@
 // Service Worker: macht Leo offline nutzbar.
 // Strategie "erst Netz, dann Cache": Updates kommen sofort an, ohne Netz läuft die gespeicherte Version.
-const CACHE = 'fitplan-v42';
+const CACHE = 'fitplan-v43';
+const VOICE_FILES = ['voice/ingrid-2.json', 'voice/ingrid-anleitung-1.json']; // aktuelle Stimm-Dateien
 const FILES = ['./', 'index.html', 'styles.css', 'data.js', 'anim.js', 'app.js', 'extras.js', 'health.js', 'alltag.js', 'ical.js', 'packs.js', 'sync-config.js', 'sync.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'images/logo-leo.jpg', 'images/logo-mini.png', 'images/credits.js', 'fonts/montserrat.woff2',
   'images/a1.jpg', 'images/a10.jpg', 'images/a11.jpg', 'images/a12.jpg', 'images/a13.jpg', 'images/a2.jpg', 'images/a3.jpg', 'images/a4.jpg', 'images/a5.jpg', 'images/a6.jpg', 'images/a7.jpg', 'images/a8.jpg', 'images/a9.jpg', 'images/f1.jpg', 'images/f2.jpg', 'images/f3.jpg', 'images/f4.jpg', 'images/f5.jpg', 'images/f6.jpg', 'images/f7.jpg', 'images/f8.jpg', 'images/k1.jpg', 'images/k2.jpg', 'images/k3.jpg', 'images/m1.jpg', 'images/m10.jpg', 'images/m11.jpg', 'images/m12.jpg', 'images/m13.jpg', 'images/m14.jpg', 'images/m2.jpg', 'images/m3.jpg', 'images/m4.jpg', 'images/m5.jpg', 'images/m6.jpg', 'images/m7.jpg', 'images/m8.jpg', 'images/m9.jpg', 'images/s1.jpg', 'images/s2.jpg', 'images/s3.jpg', 'images/s5.jpg', 'images/s6.jpg'];
@@ -11,7 +12,9 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== 'leo-share' && k !== 'leo-voice').map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== 'leo-share' && k !== 'leo-voice').map(k => caches.delete(k))))
+    // veraltete Stimm-Dateien aus dem Speicher entfernen
+    .then(() => caches.open('leo-voice')).then(c => c.keys().then(ks => Promise.all(ks.filter(r => !VOICE_FILES.some(f => r.url.endsWith(f))).map(r => c.delete(r))))));
   self.clients.claim();
 });
 
