@@ -41,5 +41,8 @@ const PHOTOS = {
   k1: { by: "W.carter", lic: "CC0", src: "https://commons.wikimedia.org/w/index.php?curid=88494704" },
   k2: { by: "Average Jane", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/64401168@N00/517030049" },
   k3: { by: "bloggyboulga", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/88183497@N00/1436367577" },
+  m14: { by: "cookbookman17", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/58545726@N02/6800989656" },
+  a12: { by: "franksteiner", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/21500897@N07/5844049561" },
+  a13: { by: "jeffreyw", lic: "CC BY 2.0", src: "https://www.flickr.com/photos/7927684@N03/14699789282" },
 };
 

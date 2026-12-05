@@ -3,7 +3,7 @@
 // Datenaufbau: households/<Code>/parts/<Teil> = JSON-Text, .../meals/<Woche> = JSON-Text,
 //              .../bought/<Einkauf>/<Zutat> = Gramm (einzeln, damit gleichzeitiges Abhaken nichts überschreibt)
 const SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
-const PARTS = ['profile', 'weights', 'workouts', 'fav', 'ban', 'feasts', 'catOrder'];
+const PARTS = ['profile', 'weights', 'workouts', 'fav', 'ban', 'feasts', 'catOrder', 'packs'];
 const KEY = 'fitplan_household';
 
 const state = { db: null, api: null, hid: localStorage.getItem(KEY), status: 'off', last: { parts: {}, meals: {}, bought: {} }, timer: null, unsub: null, error: '' };
@@ -19,6 +19,7 @@ async function init() {
     await auth.signInAnonymously(auth.getAuth(app));
     state.db = db.getDatabase(app); state.api = db;
     if (state.hid) connect(); else setStatus('ready');
+    if (typeof syncPacks === 'function') syncPacks();
   } catch (e) { setStatus('error', e.message || String(e)); }
 }
 
@@ -81,5 +82,28 @@ window.FPSync = {
   join(code) { state.hid = code; localStorage.setItem(KEY, code); connect(); },
   leave() { if (state.unsub) state.unsub(); state.unsub = null; state.hid = null; localStorage.removeItem(KEY); setStatus(state.db ? 'ready' : state.status); },
   link() { return `${location.origin}${location.pathname}#haushalt=${state.hid}`; },
+  // Private Rezeptpakete: packs/<Code>/meta (ohne Fotos) + packs/<Code>/img/<Rezept-ID>
+  async uploadPack(code, pack) {
+    if (!state.db) throw new Error('keine Firebase-Verbindung');
+    const meta = { ...pack, recipes: pack.recipes.map(({ img, ...r }) => ({ ...r, hasImg: !!img })) };
+    // Fotos in Portionen (< ca. 3 MB) hochladen – Firebase begrenzt einzelne Schreibvorgänge auf 16 MB
+    let upd = {}, size = 0;
+    for (const r of pack.recipes) {
+      if (!r.img) continue;
+      upd[`packs/${code}/img/${r.id}`] = r.img; size += r.img.length;
+      if (size > 3e6) { await state.api.update(state.api.ref(state.db), upd); upd = {}; size = 0; }
+    }
+    upd[`packs/${code}/meta`] = JSON.stringify(meta);  // Meta zuletzt: erst dann ist das Paket für andere sichtbar
+    await state.api.update(state.api.ref(state.db), upd);
+  },
+  async fetchPack(code) {
+    if (!state.db) return null;
+    const snap = await state.api.get(state.api.ref(state.db, `packs/${code}`));
+    const v = snap.val();
+    if (!v || !v.meta) return null;
+    const meta = JSON.parse(v.meta), imgs = v.img || {};
+    meta.recipes = meta.recipes.map(({ hasImg, ...r }) => (imgs[r.id] ? { ...r, img: imgs[r.id] } : r));
+    return meta;
+  },
 };
 init();

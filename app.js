@@ -19,12 +19,13 @@ const ACTIVITY = [
 const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
 
 /* ---------- Speicher ---------- */
-const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [] });
+const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [] });
 
 /* ---------- Fotos ---------- */
 const hasPhoto = id => typeof PHOTOS !== 'undefined' && !!PHOTOS[id];
-const thumb = (r, cls = 'thumb') => hasPhoto(r.id)
-  ? `<img class="${cls}" src="images/${r.id}.jpg" alt="">`
+const photoSrc = r => r.img || (hasPhoto(r.id) ? `images/${r.id}.jpg` : null);
+const thumb = (r, cls = 'thumb') => photoSrc(r)
+  ? `<img class="${cls}" src="${photoSrc(r)}" alt="">`
   : `<span class="${cls} ph">${(MEALTYPES.find(m => m.id === r.t) || {}).icon || '🍽️'}</span>`;
 
 /* ---------- Kategorien-Reihenfolge (wie im eigenen Supermarkt) ---------- */
@@ -57,6 +58,7 @@ window.FP = {
     // Nicht mitten im Training, in einem Rezept oder beim Tippen neu zeichnen
     const typing = document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
     if (!RUN && $('#modal').classList.contains('hidden') && !typing) render();
+    if (typeof syncPacks === 'function') syncPacks(); // neue Rezeptpakete vom Haushalt nachladen
   },
   onSyncStatus() {
     const st = window.FPSync && window.FPSync.status;
@@ -81,11 +83,17 @@ function syncCard() {
   else if (F && F.code && (st === 'live' || st === 'connecting')) body = `
     <p class="small">Alle Geräte in diesem Haushalt teilen Profil, Ernährungs- und Trainingsplan, Einkaufsliste und Gewichtsverlauf – Änderungen erscheinen sofort überall.</p>
     <div class="row"><button class="btn primary" data-act="syncInvite">📤 Weiteres Gerät einladen</button><button class="btn danger" data-act="syncLeave">Haushalt verlassen</button></div>
-    <p class="small muted" style="margin-bottom:0">Der Einladungslink enthält den geheimen Haushalts-Code – teile ihn nur mit Personen, die mitplanen sollen.</p>`;
+    <p class="small">Haushalts-Code: <b class="code">${F.code}</b></p>
+    <p class="small muted" style="margin-bottom:0">Der Code bzw. Einladungslink ist geheim – teile ihn nur mit Personen, die mitplanen sollen.
+    <b>iPhone:</b> Erst die App über Safari → Teilen → „Zum Home-Bildschirm“ installieren, dann in der installierten App unter „Mit Code beitreten“ den Code eingeben.</p>`;
   else if (st === 'ready') body = `
     <p class="small">Teile Plan und Einkaufsliste mit deinem Haushalt: Ihr seht dasselbe Profil, und jeder kann Einkäufe abhaken.</p>
     <div class="row"><button class="btn primary" data-act="syncCreate">👥 Haushalt erstellen</button></div>
-    <p class="small muted" style="margin-bottom:0">Ein anderes Gerät tritt bei, indem es deinen Einladungslink öffnet.</p>`;
+    <form id="joinForm" class="row" style="margin-top:12px">
+      <input type="text" name="code" placeholder="Code oder Einladungslink einfügen" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:200px" required>
+      <button class="btn">Mit Code beitreten</button>
+    </form>
+    <p class="small muted" style="margin-bottom:0">Schon jemand im Haushalt? Dann Einladungslink öffnen oder den Code hier eingeben (auf dem iPhone am besten in der installierten App).</p>`;
   return `<div class="card"><h2>👥 Gemeinsam nutzen <span class="small muted">${label}</span></h2>${body}</div>`;
 }
 
@@ -212,9 +220,17 @@ function factorFor(r, type, target = calc().target) {
   const raw = target * share / nut(r).k;
   return Math.min(1.8, Math.max(0.6, Math.round(raw * 10) / 10));
 }
+// Abgewählte Mahlzeiten (z. B. auswärts essen): nicht einkaufen, nicht mitrechnen
+function isSkipped(date, type) {
+  const wkPlan = S.meals[weekKey(date)], day = wkPlan && wkPlan.days[wd(date)];
+  return !!(day && day.skip && day.skip[type]);
+}
+const plannedSlots = date => slotsFor(date).filter(mt => !isSkipped(date, mt.id));
+// Schnell & einfach: ohne Kochen, oder max. 15 Min. und max. 4 Zutaten
+const isQuick = r => !r.cake && (r.nocook || (r.min <= 15 && r.ing.length <= 4));
 function dayNutrition(date, target) {
   const day = mealDay(date), o = { k: 0, p: 0, c: 0, f: 0, b: 0, vf: 0, fleisch: 0, fisch: 0, huelsen: 0 };
-  for (const mt of slotsFor(date)) {
+  for (const mt of plannedSlots(date)) {
     const r = R(day[mt.id]), s = mealStats(r, factorFor(r, mt.id, target));
     for (const k in o) o[k] += s[k];
   }
@@ -258,6 +274,11 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
     if (s.fisch) x *= st.fisch < 1 ? 4 : st.fisch < FISH_TARGET ? 2 : 0.1;
     if (s.huelsen && st.huelsen < LEG_TARGET) x *= 2.5;
     if (isTM(r) && (st.tm || 0) < TM_MIN) x *= 4; // Thermomix-Rezepte bevorzugen, bis 4 erreicht sind
+    if (S.profile.quick && isQuick(r)) x *= 4;     // Schnell & einfach bevorzugen
+    if (r.healthy) x *= 2;                         // besonders gesunde Rezepte (Programm 21, Frisch und Gut) bevorzugen
+    // Eiweißreiche Gerichte bevorzugen (Anteil der Kalorien aus Eiweiß; Ziel ≈ 30 %)
+    const share = s.k ? s.p * 4 / s.k : 0;
+    x *= Math.min(4, Math.max(0.2, (share / 0.2) ** 2));
     return x;
   });
   let rnd = Math.random() * w.reduce((a, b) => a + b, 0);
@@ -317,7 +338,9 @@ function genMeals(wk) {
   }
   // Kuchentag am Sonntag (alle 1 oder 2 Wochen): abwechselnd einer der gesunden Kuchen
   if (isCakeWeek(wk) && !feastOf(addDays(parse(wk), 6))) {
-    const cakes = RECIPES.filter(r => r.cake && !S.ban[r.id]);
+    // Weihnachtsgebäck nur vom 15.11. bis 6.1.
+    const md = iso(addDays(parse(wk), 6)).slice(5), xmasTime = md >= '11-15' || md <= '01-06';
+    const cakes = RECIPES.filter(r => r.cake && !S.ban[r.id] && (!r.xmas || xmasTime) && (S.profile.diet !== 'veg' || r.veg));
     if (cakes.length) {
       const k = cakes[Math.floor(weekIndex(wk) / Math.max(1, CAKE_EVERY[S.profile.cake || 'zwei'])) % cakes.length];
       days[6].snack = k.id; days[6].cake = true;
@@ -375,7 +398,7 @@ function needs(startIso) {
   const s = parse(startIso), e = periodEnd(s), t = calc().target, sum = {}, cakeSum = {};
   for (let d = s; d <= e; d = addDays(d, 1)) {
     const day = mealDay(d);
-    for (const mt of slotsFor(d)) {
+    for (const mt of plannedSlots(d)) {
       const r = R(day[mt.id]), f = factorFor(r, mt.id, t);
       if (r.cake) { for (const [k, g] of r.ing) cakeSum[k] = (cakeSum[k] || 0) + g * r.batch; continue; }
       for (const [k, g] of r.ing) sum[k] = (sum[k] || 0) + g * f;
@@ -472,12 +495,30 @@ const persons = () => Math.max(1, Number(S.profile && S.profile.persons) || 1);
 function prepInfo(date, type) {
   if (!S.profile.mealprep || type !== 'mittag') return null;
   const i = wd(date);
-  if (i % 2 === 1) return 'leftover';
-  return i < 6 ? 'cook2' : null;
+  // Wird der Koch- bzw. Resttag ausgelassen (auswärts), kocht man nur einfach
+  if (i % 2 === 1) return isSkipped(addDays(date, -1), 'mittag') ? null : 'leftover';
+  return i < 6 && !isSkipped(addDays(date, 1), 'mittag') ? 'cook2' : null;
+}
+// Kurzes Schild für die Herkunft eines Paket-Rezepts
+function srcLabel(r) {
+  const s = r.src || r.packName || '';
+  if (/doc felix/i.test(s)) return '🩺 Doc Felix';
+  if (/programm 21/i.test(s)) return '💪 Programm 21';
+  if (/frisch und gut/i.test(s)) return '🥬 Frisch und Gut';
+  if (/oetker/i.test(s)) return '🧁 Dr. Oetker';
+  if (/weber/i.test(s)) return '🔥 Weber Grillbibel';
+  if (/ooni|dolce mare/i.test(s)) return '🍕 Pizza-Bibel';
+  if (/hellofresh/i.test(s)) return '🥡 HelloFresh';
+  if (/eigenes rezept|ramona|usa kulinarisch/i.test(s)) return '🏠 Familienrezept';
+  return '📚 ' + (r.packName || 'Rezeptsammlung');
 }
 function tags(r, date, type) {
   const t = [];
+  if (r.pack) t.push(`<span class="tag df">${srcLabel(r)}</span>`);
+  if (r.healthy && r.pack) t.push('<span class="tag healthy">💚 besonders gesund</span>');
   if (isTM(r)) t.push('<span class="tag tm">TM</span>');
+  if (r.t !== 'snack' && r.nocook) t.push('<span class="tag quick">🥗 ohne Kochen</span>');
+  else if (r.t !== 'snack' && isQuick(r)) t.push('<span class="tag quick">⚡ schnell & einfach</span>');
   const p = date ? prepInfo(date, type) : null;
   if (p === 'cook2') t.push('<span class="tag prep">🥡 doppelt kochen – für morgen mit</span>');
   if (p === 'leftover') t.push('<span class="tag prep">🥡 vom Vortag – nur aufwärmen</span>');
@@ -486,6 +527,12 @@ function tags(r, date, type) {
 function mealRow(date, mt, target, withCheck) {
   const day = mealDay(date), r = R(day[mt.id]), f = factorFor(r, mt.id, target), n = nut(r, f);
   const eaten = day.eaten && day.eaten[mt.id], ds = iso(date);
+  if (isSkipped(date, mt.id)) return `<div class="meal skipped">
+    <div class="ic">${thumb(r)}</div>
+    <div class="body"><div class="name">${r.n}</div>
+      <div class="meta">${mt.n} · 🍴 auswärts / entfällt – nicht auf der Einkaufsliste</div></div>
+    <button class="btn icon no-print" title="Wieder einplanen" aria-label="Wieder einplanen" data-act="skip" data-date="${ds}" data-t="${mt.id}">↩️</button>
+  </div>`;
   return `<div class="meal ${withCheck && eaten ? 'done' : ''}">
     ${withCheck ? `<input type="checkbox" class="check" data-act="eat" data-date="${ds}" data-t="${mt.id}" ${eaten ? 'checked' : ''} aria-label="gegessen">` : ''}
     <div class="ic" data-act="recipe" data-date="${ds}" data-t="${mt.id}">${thumb(r)}</div>
@@ -494,7 +541,10 @@ function mealRow(date, mt, target, withCheck) {
       <div class="meta">${mt.n} · ${num(n.k)} kcal · ${num(n.p)} g Eiweiß${f !== 1 ? ` · Portion ×${num(f, 1)}` : ''} ${groupIcons(r)}${r.veg ? '🌱' : ''}</div>
       ${tags(r, date, mt.id)}
     </div>
-    <button class="btn icon no-print" title="Nächstes Gericht" aria-label="Gericht wechseln" data-act="swap" data-date="${ds}" data-t="${mt.id}">🔄</button>
+    <div class="mbtns no-print">
+      <button class="btn icon" title="Nächstes Gericht" aria-label="Gericht wechseln" data-act="swap" data-date="${ds}" data-t="${mt.id}">🔄</button>
+      <button class="btn icon skipbtn" title="Auswärts / entfällt" aria-label="Mahlzeit abwählen" data-act="skip" data-date="${ds}" data-t="${mt.id}">🍴</button>
+    </div>
   </div>`;
 }
 
@@ -508,6 +558,14 @@ const FEAST_TIPS = [
   'Am nächsten Tag einfach normal nach Plan weiter – keine Hungertage zum „Ausgleichen“.',
   'Die Waage zeigt danach oft 1–2 kg mehr: vor allem Wasser und Salz, nach 2–3 Tagen wieder weg.',
 ];
+// 3 Genuss-Rezepte als Idee für den Genusstag (je Datum gleichbleibend)
+function genussIdeas(date) {
+  const list = RECIPES.filter(r => r.t === 'genuss' && (S.profile.diet !== 'veg' || r.veg));
+  if (!list.length) return '';
+  const seed = parse(iso(date)).getTime() / 864e5;
+  const pickN = [0, 1, 2].map(i => list[Math.floor(seed * (i + 7)) % list.length]).filter((r, i, a) => a.indexOf(r) === i);
+  return `<div class="small" style="margin-top:6px"><b>Ideen zum Genießen:</b> ${pickN.map(r => `<a href="#" data-act="recipeView" data-id="${r.id}">${r.n}</a>`).join(' · ')}</div>`;
+}
 function feastBox(date, compact) {
   const f = feastOf(date), c = calc();
   if (!f) return '';
@@ -516,6 +574,7 @@ function feastBox(date, compact) {
     <b>🎉 ${f.name}</b> – ${f.mode === 'tag' ? 'Genusstag, heute ist nichts geplant.' : 'das Abendessen ist frei, der Rest läuft nach Plan.'}
     <div class="small">Zur Orientierung: Dein Erhaltungsbedarf liegt bei ca. ${num(Math.round(c.tdee / 50) * 50)} kcal${f.mode === 'abend' ? ` – fürs Abendessen bleiben im Plan ca. ${num(Math.round(Math.max(0, c.tdee - dayNutrition(date, c.target).k) / 50) * 50)} kcal ohne zuzunehmen` : ''}.</div>
     <ul class="small">${tips.map(t => `<li>${t}</li>`).join('')}</ul>
+    ${genussIdeas(date)}
   </div>`;
 }
 
@@ -590,6 +649,7 @@ function vHeute() {
   const slots = slotsFor(t), feast = feastOf(t);
   const upcomingFeast = !feast && [1, 2].map(n => addDays(t, n)).find(feastOf);
   for (const mt of slots) {
+    if (isSkipped(t, mt.id)) continue;
     if (day.eaten && day.eaten[mt.id]) { const r = R(day[mt.id]); const n = nut(r, factorFor(r, mt.id, c.target)); eatenK += n.k; eatenP += n.p; }
   }
   const W = WORKOUTS[wo.type];
@@ -679,13 +739,22 @@ function vErnaehrung() {
   </div>`;
 }
 
+// Rezeptbuch: alle Rezepte nach Mahlzeit, dazu Backen, Beilagen und Getränke (z. B. aus Rezeptpaketen)
+const BOOK = [
+  ...MEALTYPES.map(mt => ({ icon: mt.icon, n: mt.n, f: r => r.t === mt.id && !r.cake })),
+  { icon: '🍰', n: 'Backen & Kuchentag', f: r => r.cake },
+  { icon: '🥦', n: 'Beilagen (zum Kombinieren)', f: r => r.t === 'beilage' },
+  { icon: '🥤', n: 'Getränke', f: r => r.t === 'drink' },
+  { icon: '🍷', n: 'Genuss & Feiertage (nicht in der Abnehm-Planung)', f: r => r.t === 'genuss' },
+];
 function recipeManager() {
-  return MEALTYPES.map(mt => {
-    const list = RECIPES.filter(r => r.t === mt.id && (S.profile.diet !== 'veg' || r.veg));
-    return `<h3 style="margin-top:14px">${mt.icon} ${mt.n}</h3>${list.map(r => `
+  return BOOK.map(sec => {
+    const list = RECIPES.filter(r => sec.f(r) && (S.profile.diet !== 'veg' || r.veg));
+    if (!list.length) return '';
+    return `<h3 style="margin-top:14px">${sec.icon} ${sec.n} <span class="muted small">(${list.length})</span></h3>${list.map(r => `
       <div class="rlist ${S.ban[r.id] ? 'banned' : ''}">
         <span data-act="recipeView" data-id="${r.id}">${thumb(r, 'thumb sm')}</span>
-        <span class="rn" data-act="recipeView" data-id="${r.id}">${r.n} <span class="muted small">· ${num(nut(r).k)} kcal Basis · ${r.min} Min.${r.veg ? ' · 🌱' : ''}</span></span>
+        <span class="rn" data-act="recipeView" data-id="${r.id}">${r.n} <span class="muted small">· ${num(nut(r).k)} kcal${r.cake ? '/Stück' : ''} · ${r.min} Min.${r.veg ? ' · 🌱' : ''}${r.pack ? ' · 🩺' : ''}</span></span>
         <button class="btn icon ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}" title="Favorit">⭐</button>
         <button class="btn icon ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}" title="Nicht mehr vorschlagen">🚫</button>
       </div>`).join('')}`;
@@ -839,17 +908,23 @@ function voiceScore(v) {
   if (v.lang === 'de-DE') s += 1;
   return s;
 }
+// Standard: die am Handy eingestellte Stimme (Systemstimme). Eine bestimmte Stimme nur, wenn ausdrücklich gewählt.
+const voiceKey = v => v.voiceURI || v.name;
 function chosenVoice() {
-  const all = germanVoices(), saved = localStorage.getItem('fitplan_voice');
-  return all.find(v => v.name === saved) || [...all].sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
+  const saved = localStorage.getItem('fitplan_voice');
+  if (!saved || saved === 'system') return null;
+  const all = germanVoices();
+  if (saved === 'auto') return [...all].sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
+  return all.find(v => voiceKey(v) === saved) || all.find(v => v.name === saved) || null;
 }
+const voiceRate = () => Number(localStorage.getItem('fitplan_rate')) || 0.95;
 function speak(text) {
   if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'de-DE'; u.rate = 1.0; u.pitch = 1.08;
+  u.lang = 'de-DE'; u.rate = voiceRate(); u.pitch = 1.0;
   const v = chosenVoice();
-  if (v) u.voice = v;
+  if (v) { u.voice = v; u.lang = v.lang; }
   speechSynthesis.speak(u);
 }
 function say(text) { if (RUN && RUN.sound) speak(text); }
@@ -864,13 +939,18 @@ const CHEER = {
   done: ['Geschafft! Ich bin richtig stolz auf dich.', 'Fertig! Das war ein super Training.', 'Geschafft! Jeder Schritt bringt dich deinem Ziel näher.'],
 };
 function voiceCard() {
-  const vs = germanVoices(), cur = chosenVoice(), saved = localStorage.getItem('fitplan_voice');
+  const vs = germanVoices(), saved = localStorage.getItem('fitplan_voice') || 'system', rate = voiceRate();
   return `<div class="card"><h2>🗣️ Stimme fürs Training</h2>
-    ${vs.length ? `<div class="row">
-      <select id="voiceSel"><option value="">Automatisch (beste Frauenstimme)${!saved && cur ? ': ' + cur.name : ''}</option>
-        ${[...vs].sort((a, b) => voiceScore(b) - voiceScore(a)).map(v => `<option value="${v.name}" ${saved === v.name ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
-      <button class="btn" data-act="voiceTest">▶ Probe hören</button></div>` : '<p class="small muted">Auf diesem Gerät sind gerade keine deutschen Stimmen verfügbar.</p>'}
-    <p class="small muted" style="margin-bottom:0">Die Stimmen kommen vom Handy selbst. Natürlicher klingen sie oft nach einem Download:<br>
+    <div class="row">
+      <select id="voiceSel">
+        <option value="system" ${saved === 'system' ? 'selected' : ''}>Handy-Stimme (wie in den Handy-Einstellungen) – empfohlen</option>
+        <option value="auto" ${saved === 'auto' ? 'selected' : ''}>Automatisch: beste Frauenstimme</option>
+        ${[...vs].sort((a, b) => voiceScore(b) - voiceScore(a)).map((v, i) => `<option value="${voiceKey(v)}" ${saved === voiceKey(v) ? 'selected' : ''}>${i + 1}. ${v.name}${v.localService === false ? ' (online)' : ''}</option>`).join('')}
+      </select>
+      <select id="rateSel">${[[0.85, 'ruhig'], [0.95, 'normal'], [1.05, 'flott']].map(([r, l]) => `<option value="${r}" ${Math.abs(rate - r) < 0.01 ? 'selected' : ''}>Tempo: ${l}</option>`).join('')}</select>
+      <button class="btn" data-act="voiceTest">▶ Probe hören</button>
+    </div>
+    <p class="small muted" style="margin-bottom:0"><b>Tipp:</b> Am schönsten klingt meist „Handy-Stimme“ – dann gilt die Stimme, die du in den Handy-Einstellungen ausgewählt hast. Natürlichere Stimmen gibt es kostenlos zum Download:<br>
     <b>iPhone:</b> Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → z. B. „Anna (Erweitert)“ oder „Helena (Premium)“ laden.<br>
     <b>Android:</b> Einstellungen → Text-in-Sprache → Google-Sprachdienst → Deutsch → Stimme mit hoher Qualität laden.</p></div>`;
 }
@@ -1130,6 +1210,7 @@ function vProfil() {
       <label class="f">Lieblingsfrühstück ${sel('breakfastId', RECIPES.filter(r => r.t === 'fruehstueck').map(r => [r.id, r.n]), p.breakfastId || 'f8')}</label>
       <label class="f">Gesunder Kuchen (Sonntag) ${sel('cake', [['zwei', 'Alle 2 Wochen'], ['woche', 'Jede Woche'], ['nie', 'Nie']], p.cake || 'zwei')}</label>
       <label class="f">Thermomix TM6 ${sel('tm6', [['0', 'Nein'], ['1', 'Ja – mind. 4 TM-Rezepte pro Woche']], p.tm6 ? '1' : '0')}</label>
+      <label class="f">Schnell & einfach ${sel('quick', [['0', 'Normal'], ['1', 'Bevorzugen (wenig Zutaten, ≤ 15 Min., ohne Kochen)']], p.quick ? '1' : '0')}</label>
     </div>
     <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
     ${chips('sd', sd)}
@@ -1146,6 +1227,7 @@ function vProfil() {
   </form>
   <div class="card note" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
   ${syncCard()}
+  ${S.profile ? packsCard() : ''}
   ${S.profile ? vFeasts() : ''}
   ${S.profile ? voiceCard() : ''}
   <div class="card"><h2>Daten & Geräte</h2><div class="row">
@@ -1185,7 +1267,7 @@ function openRecipe(ctx) {
     .map(x => `<button class="alt" data-act="choose" data-id="${x.id}">${thumb(x, 'thumb sm')}
       <span class="altt"><span>${S.fav[x.id] ? '⭐ ' : ''}${isTM(x) ? '<span class="tag tm">TM</span> ' : ''}${x.n}</span>
       <span class="muted small">${num(nut(x, factorFor(x, type)).k)} kcal · ${x.min} Min. · ${x.ing.length} Zutaten ${groupIcons(x)}${x.veg ? '🌱' : ''}</span></span></button>`).join('') : '';
-  const ph = hasPhoto(r.id) ? PHOTOS[r.id] : null, tm = isTM(r);
+  const ph = r.img ? { own: true } : hasPhoto(r.id) ? PHOTOS[r.id] : null, tm = isTM(r);
   // Zutatenmengen: × Personen, bei Meal-Prep doppelt (heute + morgen)
   const pers = S.profile ? persons() : 1, prep = date && prepInfo(date, type) === 'cook2' ? 2 : 1;
   const mult = r.cake ? r.batch : pers * prep;
@@ -1194,8 +1276,8 @@ function openRecipe(ctx) {
   const ckLink = ck ? `<a class="btn primary cookidoo" href="${ck.r ? `https://cookidoo.de/recipes/recipe/de-DE/${ck.r}` : `https://cookidoo.de/search/de-DE?query=${encodeURIComponent(ck.q)}`}" target="_blank" rel="noopener">🍲 ${ck.r ? 'In Cookidoo öffnen' : 'In Cookidoo suchen'}${ck.mine ? ' – aus deinen Rezepten' : ''}</a>
     <p class="small muted">${ck.r ? `„${ck.n}“ – ` : ''}mit Guided Cooking am TM6. Über das Kalender-Symbol in Cookidoo kannst du es in deinen Cookidoo-Wochenplan legen. Für deine Portionsgröße gelten die Mengen oben.</p>` : '';
   $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
-    ${ph ? `<div class="hero"><img src="images/${r.id}.jpg" alt="${r.n}"><button class="btn icon close" data-act="close" aria-label="Schließen">✕</button></div>
-      <p class="credit">Beispielfoto: ${ph.by} · ${ph.lic} · <a href="${ph.src}" target="_blank" rel="noopener">Quelle</a></p>` : ''}
+    ${ph ? `<div class="hero"><img src="${photoSrc(r)}" alt="${r.n}"><button class="btn icon close" data-act="close" aria-label="Schließen">✕</button></div>
+      ${ph.own ? `<p class="credit">Foto & Rezept: ${r.src || r.packName} · privat</p>` : `<p class="credit">Beispielfoto: ${ph.by} · ${ph.lic} · <a href="${ph.src}" target="_blank" rel="noopener">Quelle</a></p>`}` : ''}
     <div class="row spread"><span class="tag">${mt.icon} ${mt.n}${date ? ' · ' + DAYS_LONG[wd(date)] + ' ' + dm(date) : ''}</span>${ph ? '' : '<button class="btn icon" data-act="close" aria-label="Schließen">✕</button>'}</div>
     <h2 style="margin-top:10px">${r.n}</h2>
     ${tags(r, date, type)}
@@ -1211,7 +1293,10 @@ function openRecipe(ctx) {
       <ol>${TM_STEPS[r.id].map(s => `<li>${s}</li>`).join('')}</ol>
       <details><summary>Klassische Zubereitung (Herd/Ofen)</summary><ol>${r.steps.map(s => `<li>${s}</li>`).join('')}</ol></details>`
     : `<h3 style="margin-top:14px">Zubereitung</h3><ol>${r.steps.map(s => `<li>${s}</li>`).join('')}</ol>`}
+    ${r.note ? `<p class="small muted">ℹ️ ${r.note}</p>` : ''}
+    ${r.hack ? `<div class="hack"><b>${/doc felix/i.test(r.src || '') ? '🩺 Health-Hack' : '💡 Tipp & Wissen'}</b><p>${r.hack}</p></div>` : ''}
     <div class="row" style="margin-top:12px">
+      ${ctx.date ? `<button class="btn" data-act="skip" data-date="${ctx.date}" data-t="${type}">🍴 Auswärts / entfällt</button>` : ''}
       <button class="btn ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}">⭐ ${S.fav[r.id] ? 'Favorit' : 'Als Favorit'}</button>
       <button class="btn ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}">🚫 ${S.ban[r.id] ? 'Ausgeschlossen' : 'Nicht mehr vorschlagen'}</button>
     </div>
@@ -1303,6 +1388,15 @@ document.addEventListener('click', async e => {
       S.bought[period][t.dataset.k] = t.checked ? need : 0;
       save(); break;
     }
+    case 'skip': {
+      const date = parse(t.dataset.date), day = mealDay(date);
+      day.skip = day.skip || {};
+      if (day.skip[ty]) delete day.skip[ty]; else { day.skip[ty] = true; if (day.eaten) delete day.eaten[ty]; }
+      save();
+      if (day.skip[ty]) toast('🍴 Abgewählt – das Gericht ist von der Einkaufsliste genommen.'); else notifyShortfall(iso(periodStart(date)));
+      if (modalCtx) closeModal();
+      break;
+    }
     case 'runStart': startRun(t.dataset.wk, di); return;
     case 'syncCreate': await window.FPSync.create(); toast('👥 Haushalt erstellt – jetzt weitere Geräte einladen.'); return;
     case 'syncRetry': location.reload(); return;
@@ -1310,7 +1404,8 @@ document.addEventListener('click', async e => {
       if (!confirm('Haushalt auf diesem Gerät verlassen? Die Daten bleiben auf diesem Gerät, werden aber nicht mehr abgeglichen.')) return;
       window.FPSync.leave(); render(); return;
     case 'syncInvite': {
-      const link = window.FPSync.link(), text = `Mach mit bei unserem FitPlan-Haushalt (Ernährungsplan & Einkaufsliste): ${link}`;
+      const link = window.FPSync.link();
+      const text = `Mach mit bei unserem FitPlan-Haushalt (Ernährungsplan & Einkaufsliste): ${link}\n\niPhone: Link in Safari öffnen → Teilen → „Zum Home-Bildschirm“, dann in der installierten App unter ⚙️ Profil → „Mit Code beitreten“ diesen Code eingeben: ${window.FPSync.code}`;
       try {
         if (navigator.share) await navigator.share({ title: 'FitPlan-Haushalt', text });
         else { await navigator.clipboard.writeText(link); toast('📋 Einladungslink kopiert.'); }
@@ -1364,8 +1459,8 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act, di = Number(t.dataset.d);
-  if (t.id === 'voiceSel') {
-    if (t.value) localStorage.setItem('fitplan_voice', t.value); else localStorage.removeItem('fitplan_voice');
+  if (t.id === 'voiceSel' || t.id === 'rateSel') {
+    localStorage.setItem(t.id === 'voiceSel' ? 'fitplan_voice' : 'fitplan_rate', t.value);
     speak('So klinge ich. Bereit fürs Training?');
     return;
   }
@@ -1390,6 +1485,14 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const fd = new FormData(e.target);
+  if (e.target.id === 'joinForm') {
+    const raw = String(fd.get('code')).trim().toLowerCase();
+    const code = (raw.match(/haushalt=([a-z0-9]{12,})/) || raw.match(/^([a-z0-9]{12,})$/) || [])[1];
+    if (!code) { alert('Das sieht nicht nach einem gültigen Haushalts-Code aus.'); return; }
+    if (!confirm('Diesem Haushalt beitreten?\n\nDie bisherigen Daten auf diesem Gerät werden durch die des Haushalts ersetzt.')) return;
+    window.FPSync.join(code); toast('👥 Haushalt beigetreten – Daten werden geladen …');
+    return;
+  }
   if (e.target.id === 'fform') {
     const d = fd.get('d'), name = String(fd.get('n')).trim();
     if (!d || !name) return;
@@ -1409,7 +1512,7 @@ document.addEventListener('submit', e => {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
       mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
-      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
+      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
     };
     if (!p.shopDays.length) p.shopDays = [5];
@@ -1421,7 +1524,7 @@ document.addEventListener('submit', e => {
     }
     const cur = weekKey(new Date());
     const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
-    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'cake'].some(changed)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'cake'].some(changed)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
     tab = old ? 'profil' : 'heute';
