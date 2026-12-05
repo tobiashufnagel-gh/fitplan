@@ -1045,10 +1045,10 @@ const CHEER = {
 function voiceCard() {
   const vs = germanVoices(), saved = localStorage.getItem('fitplan_voice') || 'system', rate = voiceRate();
   return `<div class="card"><h2>🗣️ Stimme fürs Training</h2>
-    <div class="row">
+    <div class="row voicerow">
       <select id="voiceSel">
-        <option value="system" ${saved === 'system' ? 'selected' : ''}>Handy-Stimme (wie in den Handy-Einstellungen) – empfohlen</option>
-        <option value="auto" ${saved === 'auto' ? 'selected' : ''}>Automatisch: beste Frauenstimme</option>
+        <option value="system" ${saved === 'system' ? 'selected' : ''}>Handy-Stimme (empfohlen)</option>
+        <option value="auto" ${saved === 'auto' ? 'selected' : ''}>Automatisch: Frauenstimme</option>
         ${[...vs].sort((a, b) => voiceScore(b) - voiceScore(a)).map((v, i) => `<option value="${voiceKey(v)}" ${saved === voiceKey(v) ? 'selected' : ''}>${i + 1}. ${v.name}${v.localService === false ? ' (online)' : ''}</option>`).join('')}
       </select>
       <select id="rateSel">${[[0.85, 'ruhig'], [0.95, 'normal'], [1.05, 'flott']].map(([r, l]) => `<option value="${r}" ${Math.abs(rate - r) < 0.01 ? 'selected' : ''}>Tempo: ${l}</option>`).join('')}</select>
@@ -1056,7 +1056,7 @@ function voiceCard() {
     </div>
     <p class="small muted" style="margin-bottom:0"><b>Tipp:</b> Am schönsten klingt meist „Handy-Stimme“ – dann gilt die Stimme, die du in den Handy-Einstellungen ausgewählt hast. Natürlichere Stimmen gibt es kostenlos zum Download:<br>
     <b>iPhone:</b> Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch → z. B. „Anna (Erweitert)“ oder „Helena (Premium)“ laden.<br>
-    <b>Android:</b> Einstellungen → Text-in-Sprache → Google-Sprachdienst → Deutsch → Stimme mit hoher Qualität laden.</p></div>`;
+    <b>Android (z. B. Pixel):</b> Einstellungen → System → Sprachen → Sprachausgabe → ⚙️ bei „Sprachdienste von Google“ → Sprachdaten installieren → Deutsch (Deutschland) → Stimme wählen. Danach Chrome unter Einstellungen → Apps → Chrome → „Beenden erzwingen“, damit die neue Stimme geladen wird.</p></div>`;
 }
 const vibrate = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { /* egal */ } };
 async function keepAwake() {

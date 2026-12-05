@@ -578,3 +578,17 @@ h2.sect { font-size: 19px; margin: 22px 4px 10px; }
 .vtab .amp { margin-top: 3px; }
 .apform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .apform input[type=time] { width: 110px; }
+/* Auswahllisten nie breiter als der Bildschirm */
+select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+label.f > select, label.f > input { width: 100%; }
+.card { min-width: 0; overflow-wrap: anywhere; }
+.voicerow select#voiceSel { flex: 1 1 100%; width: 100%; }
+.voicerow select#rateSel { flex: 1 1 auto; }
+.form-grid > * { min-width: 0; }
+/* Kein seitliches Verrutschen auf schmalen Handys */
+html, body { max-width: 100%; overflow-x: hidden; }
+main { overflow-x: clip; }
+.moods { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.mood { padding: 4px 0; font-size: 24px; min-width: 0; }
+.row > * { min-width: 0; }
+.hcard .row { flex-wrap: wrap; }
