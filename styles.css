@@ -570,3 +570,11 @@ h2.sect { font-size: 19px; margin: 22px 4px 10px; }
 .pthumb img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; display: block; }
 .pthumb span { position: absolute; left: 4px; bottom: 4px; font-size: 10px; background: rgba(0,0,0,.55); color: #fff; padding: 1px 5px; border-radius: 6px; }
 .pthumb .btn { position: absolute; top: 2px; right: 2px; padding: 0 6px; min-height: 0; font-size: 12px; background: rgba(255,255,255,.9); }
+.amp.n { background: #f0f2f1; color: var(--muted); }
+.apchip { background: linear-gradient(110deg, #eef5ff, #fff); padding: 12px 14px; }
+.apchip .apt { display: inline-block; margin: 4px 6px 0 0; background: #fff; border: 1px solid #d7e4f6; border-radius: 99px; padding: 2px 10px; font-size: 13px; }
+.vtab td { vertical-align: middle; }
+.vtab input[type=date] { font-size: 13px; padding: 4px 6px; max-width: 150px; }
+.vtab .amp { margin-top: 3px; }
+.apform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.apform input[type=time] { width: 110px; }

@@ -1,6 +1,6 @@
 // Haushalts-Sync über Firebase Realtime Database (eigenes Projekt des Nutzers).
 // Geteilt werden Essensplan, Einkaufsliste, Ernährungs-Einstellungen (hh), Favoriten & Co.
-// Persönlich (nur auf dem eigenen Gerät): Körperdaten, Gewichtsverlauf, Training.
+// Persönlich (nur auf den EIGENEN Geräten, optional über einen persönlichen Code abgeglichen): Körperdaten, Gewicht, Training & Co.
 // Datenaufbau: households/<Code>/parts/<Teil> = JSON-Text, .../meals/<Woche> = JSON-Text,
 //              .../bought/<Einkauf>/<Zutat> = Gramm (einzeln, damit gleichzeitiges Abhaken nichts überschreibt)
 //              .../members/<Geräte-ID> = JSON-Text {n: Name, t: Kalorienziel} – für die Portionen aller
@@ -23,6 +23,7 @@ async function init() {
     const app = initializeApp(FIREBASE_CONFIG);
     await auth.signInAnonymously(auth.getAuth(app));
     state.db = db.getDatabase(app); state.api = db;
+    if (personal.pid) connectMe();
     if (state.hid) connect(); else setStatus('ready');
     if (typeof syncPacks === 'function') syncPacks();
   } catch (e) { setStatus('error', e.message || String(e)); }
@@ -47,7 +48,9 @@ async function push() {
   for (const p in cur.bought) for (const k in cur.bought[p]) if (cur.bought[p][k] !== (state.last.bought[p] || {})[k]) upd[`bought/${p}/${k}`] = cur.bought[p][k];
   for (const p in state.last.bought) if (!cur.bought[p]) upd[`bought/${p}`] = null;
   const me = window.FP.getMember ? JSON.stringify(window.FP.getMember()) : 'null';
-  if (me !== 'null' && me !== state.lastMe) { upd[`members/${MID}`] = me; state.lastMe = me; }
+  // Eintrag pro Person (bei verbundenen eigenen Geräten: persönlicher Code statt Geräte-ID, damit niemand doppelt zählt)
+  if (state.lastMk && state.lastMk !== MK()) { upd[`members/${state.lastMk}`] = null; state.lastMe = ''; }
+  if (me !== 'null' && me !== state.lastMe) { upd[`members/${MK()}`] = me; state.lastMe = me; state.lastMk = MK(); }
   if (!Object.keys(upd).length) return;
   upd.updated = Date.now();
   // Sofort schreiben: Firebase übernimmt die Änderung direkt in den lokalen Stand, sodass gleichzeitig
@@ -55,7 +58,54 @@ async function push() {
   state.last = cur;
   try { await state.api.update(ref(), upd); } catch (e) { setStatus('error', e.message); }
 }
-const schedulePush = () => { push(); };
+const schedulePush = () => { push(); pushMe(); };
+
+/* ---------- Persönlicher Abgleich zwischen den EIGENEN Geräten (Handy ↔ PC) ----------
+   Liegt unter households/<persönlicher Code>/me/<Teil> (gleiche Firebase-Regeln wie der Haushalt).
+   Die anderen Haushaltsmitglieder kennen diesen Code nicht und sehen die Daten daher nicht. */
+const ME_PARTS = ['me', 'weights', 'workouts', 'supps', 'suppLog', 'health', 'cycle'];
+const personal = { pid: localStorage.getItem('fitplan_personal'), status: 'off', last: {}, unsub: null };
+const MK = () => personal.pid || MID;
+const pref = p => state.api.ref(state.db, `households/${personal.pid}/me${p ? '/' + p : ''}`);
+function splitMe(S) {
+  const o = {};
+  for (const k of ME_PARTS) {
+    if (k === 'me') { const p = S.profile ? { ...S.profile } : null; if (p) for (const h of HH_KEYS) delete p[h]; o.me = JSON.stringify(p); }
+    else o[k] = JSON.stringify(S[k] ?? null);
+  }
+  return o;
+}
+async function pushMe() {
+  if (!state.db || !personal.pid || personal.status !== 'live') return;
+  const cur = splitMe(window.FP.getState()), upd = {};
+  for (const k of ME_PARTS) if (cur[k] !== personal.last[k] && cur[k] !== 'null') upd[k] = cur[k];
+  if (!Object.keys(upd).length) return;
+  personal.last = cur;
+  try { await state.api.update(pref(), upd); } catch (e) { /* nächster Versuch beim nächsten Speichern */ }
+}
+function connectMe() {
+  if (personal.unsub) personal.unsub();
+  personal.status = 'connecting'; window.FP && window.FP.onSyncStatus();
+  personal.unsub = state.api.onValue(pref(), snap => {
+    const v = snap.val() || {}, S = window.FP.getState(), next = { ...S };
+    let any = false;
+    for (const k of ME_PARTS) if (k in v) {
+      try { const val = JSON.parse(v[k]); any = true;
+        if (k === 'me') { // Körperdaten übernehmen, Haushalts-Einstellungen dieses Geräts behalten
+          const hh = S.hh || Object.fromEntries(HH_KEYS.filter(h => S.profile && S.profile[h] !== undefined).map(h => [h, S.profile[h]]));
+          const def = { diet: 'alles', meals: 3, meat: 'dge', mealprep: false, persons: 1, breakfast: 'abwechslung', breakfastId: 'f8', cake: 'zwei', shopDays: [5] };
+          if (val) next.profile = Object.assign(def, val, hh);
+        }
+        else next[k] = val;
+      } catch (e) { /* ignorieren */ }
+    }
+    personal.last = splitMe(next);
+    for (const k of ME_PARTS) if (!(k in v)) delete personal.last[k]; // was online noch fehlt, wird gleich hochgeladen
+    personal.status = 'live';
+    if (any) window.FP.setState(next); else window.FP.onSyncStatus();
+    pushMe(); // neuer Code: eigenen Stand hochladen
+  }, () => { personal.status = 'error'; window.FP && window.FP.onSyncStatus(); });
+}
 
 // Änderungen der anderen Geräte übernehmen
 function connect() {
@@ -77,7 +127,7 @@ function connect() {
     state.members = {};
     for (const id in (v.members || {})) { try { const m = JSON.parse(v.members[id]); if (m && m.t) state.members[id] = m; } catch (e) { /* ignorieren */ } }
     if (JSON.stringify(state.members) !== oldMembers && window.FP.membersChanged) setTimeout(() => window.FP.membersChanged(), 0);
-    state.lastMe = v.members && v.members[MID] || '';
+    state.lastMe = v.members && v.members[MK()] || ''; state.lastMk = MK();
     next.meals = {}; for (const wk in (v.meals || {})) { try { next.meals[wk] = JSON.parse(v.meals[wk]); } catch (e) { /* ignorieren */ } }
     next.bought = v.bought || {};
     state.last = split(next);
@@ -96,17 +146,22 @@ function newCode() {
 
 window.FPSync = {
   get status() { return state.status; }, get error() { return state.error; }, get code() { return state.hid; },
-  get members() { return state.status === 'live' ? state.members : {}; }, get memberId() { return MID; },
+  get members() { return state.status === 'live' ? state.members : {}; }, get memberId() { return MK(); },
   onLocalSave: schedulePush,
   async create() { state.hid = newCode(); localStorage.setItem(KEY, state.hid); state.last = { parts: {}, meals: {}, bought: {} }; state.lastMe = ''; connect(); },
   join(code) { state.hid = code; localStorage.setItem(KEY, code); state.lastMe = ''; connect(); },
   leave() {
     // Erst abmelden, dann den eigenen Eintrag entfernen – sonst würde der Listener ihn sofort wieder hochladen
     if (state.unsub) state.unsub(); state.unsub = null; state.status = 'ready';
-    if (state.db && state.hid) state.api.set(ref(`members/${MID}`), null).catch(() => {});
+    if (state.db && state.hid) state.api.set(ref(`members/${MK()}`), null).catch(() => {});
     state.hid = null; state.members = {}; state.lastMe = '';
     localStorage.removeItem(KEY); setStatus(state.db ? 'ready' : state.status);
   },
+  // Persönlicher Abgleich
+  get personal() { return { code: personal.pid, status: personal.status }; },
+  meCreate() { personal.pid = newCode(); localStorage.setItem('fitplan_personal', personal.pid); personal.last = {}; connectMe(); push(); },
+  meJoin(code) { personal.pid = code; localStorage.setItem('fitplan_personal', code); personal.last = {}; connectMe(); push(); },
+  meLeave() { if (personal.unsub) personal.unsub(); personal.unsub = null; personal.pid = null; personal.status = 'off'; localStorage.removeItem('fitplan_personal'); push(); window.FP.onSyncStatus(); },
   link() { return `${location.origin}${location.pathname}#haushalt=${state.hid}`; },
   // Private Rezeptpakete: packs/<Code>/meta (ohne Fotos) + packs/<Code>/img/<Rezept-ID>
   async uploadPack(code, pack) {

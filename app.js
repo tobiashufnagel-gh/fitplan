@@ -95,6 +95,20 @@ window.FP = {
     if (tab === 'profil' && !RUN && $('#modal').classList.contains('hidden')) render();
   },
 };
+// Eigene Geräte verbinden (Handy ↔ PC): persönliche Daten abgleichen, nicht mit dem Haushalt teilen
+function myDevicesCard() {
+  const F = window.FPSync; if (!F || !F.personal || F.status === 'unconfigured') return '';
+  const P = F.personal;
+  if (P.code) return `<div class="card"><h2>📱 Meine Geräte <span class="small muted">${P.status === 'live' ? '🟢 verbunden' : '⏳ verbinde …'}</span></h2>
+    <p class="small">Körperdaten, Gewicht, Training, Supplements, Gesundheit und Zyklus sind auf all <b>deinen</b> Geräten gleich (Fotos bleiben auf dem Handy). Andere im Haushalt sehen davon nichts.</p>
+    <p class="small">Dein persönlicher Code: <b class="code">${P.code}</b> – auf deinem anderen Gerät unten bei „Meine Geräte“ eingeben.</p>
+    <button class="btn danger" data-act="meLeave">Dieses Gerät trennen</button></div>`;
+  return `<div class="card"><h2>📱 Meine Geräte</h2>
+    <p class="small">Dein Profil, Gewicht & Co. auch am PC oder Tablet sehen? Auf dem Gerät mit deinen Daten (meist dem Handy) einen Code erzeugen und ihn auf dem anderen Gerät eingeben.</p>
+    <div class="row"><button class="btn primary" data-act="meCreate">🔑 Code erzeugen</button></div>
+    <form id="meForm" class="row" style="margin-top:10px"><input name="code" placeholder="Persönlichen Code eingeben" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:180px" required><button class="btn">Verbinden</button></form>
+    <p class="small muted" style="margin-bottom:0">Beim Verbinden übernimmt dieses Gerät die Daten des anderen Geräts. Den Code nicht weitergeben – er gehört nur dir.</p></div>`;
+}
 function syncCard() {
   const F = window.FPSync, st = F ? F.status : 'loading';
   const label = { loading: '⏳ wird geladen …', unconfigured: '⚙️ noch nicht eingerichtet', ready: '⚪ nicht verbunden', connecting: '⏳ verbinde …', live: '🟢 verbunden', error: '🔴 Fehler', off: '…' }[st] || st;
@@ -1415,6 +1429,7 @@ function vProfil() {
   </form>
   <div class="card note" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
   ${syncCard()}
+  ${myDevicesCard()}
   ${S.profile ? packsCard() : ''}
   ${S.profile ? vFeasts() : ''}
   ${S.profile ? suppSettingsCard() : ''}
@@ -1695,6 +1710,8 @@ document.addEventListener('click', async e => {
     case 'close': closeModal(); return;
     case 'myBreakfast': openMyBreakfast(); return;
     case 'findBreakfast': openFindBreakfast(); return;
+    case 'meCreate': window.FPSync.meCreate(); toast('🔑 Code erzeugt – jetzt auf dem anderen Gerät eingeben.'); setTimeout(render, 800); return;
+    case 'meLeave': if (!confirm('Dieses Gerät vom persönlichen Abgleich trennen? Die Daten bleiben auf diesem Gerät erhalten.')) return; window.FPSync.meLeave(); render(); return;
     case 'newPerson': {
       if (!confirm('Eigene Körperdaten neu anlegen?\n\nKörperdaten, Gewichtsverlauf und Trainingsplan auf DIESEM Gerät werden gelöscht. Essensplan, Einkaufsliste und Haushalts-Einstellungen bleiben erhalten.')) return;
       S.profile = null; S.weights = []; S.workouts = {};
@@ -1771,6 +1788,13 @@ document.addEventListener('submit', e => {
     setHH('breakfastId', r.id);
     resetFutureMeals(); save(); applyMyRecipes(); closeModal(); render();
     toast('🌅 Eigenes Frühstück gespeichert und als Lieblingsfrühstück gewählt.');
+    return;
+  }
+  if (e.target.id === 'meForm') {
+    const code = String(fd.get('code')).trim().toLowerCase();
+    if (!/^[a-z0-9]{12,}$/.test(code)) { alert('Das sieht nicht nach einem gültigen Code aus.'); return; }
+    if (!confirm('Mit deinem anderen Gerät verbinden?\n\nKörperdaten, Gewicht, Training, Supplements, Gesundheit und Zyklus werden von dort übernommen.')) return;
+    window.FPSync.meJoin(code); toast('📱 Verbunden – deine Daten werden geladen …'); setTimeout(render, 1500);
     return;
   }
   if (e.target.id === 'joinForm') {

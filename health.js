@@ -5,6 +5,7 @@
 const H_MODS = [
   ['waist', '📏', 'Bauchumfang'], ['sleep', '😴', 'Schlaf'], ['steps', '🚶', 'Schritte'], ['mood', '😊', 'Stimmung & Energie'],
   ['bp', '❤️', 'Blutdruck & Puls'], ['photos', '📸', 'Vorher-Nachher-Fotos'], ['labs', '🧪', 'Blutwerte'], ['alc', '🍷', 'Alkohol'],
+  ['docs', '🩺', 'Arzttermine & Vorsorge'], ['vacc', '💉', 'Impfungen'],
 ];
 const MOODS = ['😞', '😕', '😐', '🙂', '😄'];
 const LABS = [ // Schlüssel, Name, Einheit, Bewertung (gut/mittel/schlecht) – grobe Richtwerte für Erwachsene
@@ -54,9 +55,11 @@ function hBars(rows, { goal = null, color = '#1f8a5b', fmt = v => num(v), h = 13
 /* ---------- Heute: tägliche Eingabe ---------- */
 function healthTodayCard() {
   if (!S.profile) return '';
+  const ap = hOn('docs') ? nextAppts(14) : [];
+  const apHtml = ap.length ? `<div class="card apchip">🩺 <b>${ap.length === 1 ? 'Nächster Arzttermin' : 'Nächste Arzttermine'}:</b> ${ap.map(a => `<span class="apt">${DAYS[wd(parse(a.d))]} ${dm(parse(a.d))}${a.t ? ' ' + a.t : ''} · ${a.who}</span>`).join('')}</div>` : '';
   const h = hS(), d = iso(today()), sl = h.sleep[d] || {}, on = ['sleep', 'steps', 'mood', 'alc'].filter(hOn);
-  if (!on.length) return '';
-  return `<div class="card hcard"><h2>❤️ Wie war dein Tag?</h2>
+  if (!on.length) return apHtml;
+  return apHtml + `<div class="card hcard"><h2>❤️ Wie war dein Tag?</h2>
     ${hOn('sleep') ? `<div class="hrow"><span class="hi">😴</span><div class="hb"><b>Schlaf letzte Nacht</b>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn icon" data-h="slm">−</button><span class="hval">${sl.h != null ? num(sl.h, 1) + ' h' : '– h'}</span><button class="btn icon plus" data-h="slp">＋</button>
       <span class="stars">${[1, 2, 3, 4, 5].map(i => `<button class="star ${sl.q >= i ? 'on' : ''}" data-h="slq" data-v="${i}" aria-label="${i} Sterne">★</button>`).join('')}</span></div></div></div>` : ''}
@@ -140,6 +143,8 @@ function healthStatsCards() {
       <label class="btn primary" style="display:inline-block;margin-top:8px">📷 Foto hinzufügen<input type="file" accept="image/*" capture="environment" id="photoIn" hidden></label>
       <p class="small muted" style="margin-bottom:0">Fotos bleiben nur auf diesem Gerät (nicht im Haushalt, nicht im Backup). Tipp: einmal im Monat, gleiches Licht, gleiche Stelle, gleiche Kleidung.</p></div>`);
   if (hOn('photos')) setTimeout(renderPhotos, 0);
+  if (hOn('docs')) out.push(docsCard());
+  if (hOn('vacc')) out.push(vaccCard());
   return out.length ? `<h2 class="sect">❤️ Gesundheit</h2>${out.join('')}` : '';
 }
 
@@ -218,7 +223,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('submit', e => {
   const f = e.target, h = hS();
-  if (f.dataset && f.dataset.hf) {
+  if (f.dataset && f.dataset.hf && f.dataset.hf !== 'appt') {
     e.preventDefault(); const fd = new FormData(f), d = String(fd.get('d') || iso(today())), n = k => parseFloat(String(fd.get(k) || '').replace(',', '.'));
     if (f.dataset.hf === 'waist') { const v = n('v'); if (!(v > 30)) return; h.waist = h.waist.filter(x => x.d !== d).concat({ d, v }); toast('📏 Bauchumfang gespeichert.'); }
     if (f.dataset.hf === 'bp') { const s = Math.round(n('s')), di = Math.round(n('di')), p = Math.round(n('p')) || null; if (!(s > 60 && di > 30)) return; h.bp = h.bp.filter(x => x.d !== d).concat({ d, s, di, p }); toast('❤️ Blutdruck gespeichert.'); }
@@ -231,4 +236,88 @@ document.addEventListener('submit', e => {
     h.stepGoal = Math.min(30000, Math.max(1000, +fd.get('sg') || 8000));
     hRerender(); toast('❤️ Gesundheitsdaten-Auswahl gespeichert.');
   }
+});
+
+/* ---------- Arzttermine, Vorsorge & Impfungen ---------- */
+// Vorsorge (gesetzliche Krankenkasse, grobe Richtwerte): [Schlüssel, Name, Geschlecht (''|'m'|'w'), ab Alter, bis Alter, Intervall in Monaten, Hinweis]
+const VORSORGE = [
+  ['zahn', 'Zahnarzt-Kontrolle', '', 0, 120, 6, '2× im Jahr; 1× jährlich fürs Bonusheft'],
+  ['checkup', 'Gesundheits-Check-up (Hausarzt)', '', 35, 120, 36, 'ab 35 alle 3 Jahre (18–34 einmalig)'],
+  ['haut', 'Hautkrebs-Screening', '', 35, 120, 24, 'ab 35 alle 2 Jahre'],
+  ['gyn', 'Frauenarzt – Krebsfrüherkennung', 'w', 20, 120, 12, 'jährlich'],
+  ['mammo', 'Mammographie-Screening', 'w', 50, 75, 24, '50–75 Jahre alle 2 Jahre (Einladung)'],
+  ['prostata', 'Prostata-Vorsorge (Urologe)', 'm', 45, 120, 12, 'ab 45 jährlich'],
+  ['darm', 'Darmkrebs-Vorsorge (Darmspiegelung)', '', 50, 120, 120, 'ab 50, alle 10 Jahre bei unauffälligem Befund'],
+  ['augen', 'Augenarzt (Glaukom-Check)', '', 40, 120, 24, 'ab 40 empfohlen, meist Selbstzahler'],
+];
+// Impfungen nach STIKO (Erwachsene): [Schlüssel, Name, ab Alter, Intervall in Monaten (0 = einmalig), Hinweis]
+const VACC = [
+  ['tdap', 'Tetanus, Diphtherie (+ 1× Keuchhusten)', 0, 120, 'alle 10 Jahre; einmal davon mit Keuchhusten'],
+  ['flu', 'Grippe (Influenza)', 60, 12, 'jährlich im Herbst; ab 60, bei chronischen Krankheiten auch früher'],
+  ['covid', 'COVID-19 Auffrischung', 60, 12, 'ab 60 jährlich im Herbst'],
+  ['pneumo', 'Pneumokokken', 60, 0, 'ab 60 einmalig'],
+  ['zoster', 'Gürtelrose (Herpes zoster)', 60, 0, 'ab 60 (bei Risiko ab 50), 2 Dosen'],
+  ['masern', 'Masern', 0, 0, 'nach 1970 Geborene: einmalig, falls nicht 2× geimpft'],
+  ['fsme', 'FSME (Zecken)', 0, 60, 'in Risikogebieten (v. a. Süddeutschland); alle 3–5 Jahre'],
+];
+const addMonths = (d, m) => { const x = parse(d); x.setMonth(x.getMonth() + m); return iso(x); };
+const monthTxt = d => parse(d).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' });
+function dueState(last, months, recommended) {
+  if (!last) return recommended ? ['m', 'Datum fehlt'] : ['n', 'optional'];
+  if (!months) return ['g', 'erledigt ✓'];
+  const next = addMonths(last, months), t = iso(today());
+  if (next <= t) return ['b', 'fällig'];
+  if (next <= addMonths(t, 2)) return ['m', 'bald fällig · ' + monthTxt(next)];
+  return ['g', 'nächste ' + monthTxt(next)];
+}
+function nextAppts(days) {
+  const t = iso(today()), lim = iso(addDays(today(), days));
+  return (hS().appts || []).filter(a => a.d >= t && a.d <= lim).sort((a, b) => (a.d + (a.t || '')).localeCompare(b.d + (b.t || '')));
+}
+function docsCard() {
+  const h = hS(), ap = (h.appts || []).slice().sort((a, b) => (a.d + (a.t || '')).localeCompare(b.d + (b.t || ''))), t = iso(today());
+  const up = ap.filter(a => a.d >= t), past = ap.filter(a => a.d < t).reverse().slice(0, 5), age = S.profile.age || 40, sex = S.profile.sex;
+  const vs = VORSORGE.filter(([, , s, a0, a1]) => (!s || s === sex) && age >= a0 - 5 && age <= a1);
+  const dueN = vs.filter(([k, , , a0, , m]) => age >= a0 && dueState((h.vors || {})[k], m, true)[0] !== 'g').length;
+  const row = a => `<tr><td><b>${DAYS[wd(parse(a.d))]} ${dm(parse(a.d))}${parse(a.d).getFullYear()}</b>${a.t ? ' · ' + a.t : ''}<div class="small">${a.who}${a.note ? ' <span class="muted">– ' + a.note + '</span>' : ''}</div></td>
+    <td class="n"><button class="btn icon danger" data-h="apdel" data-id="${a.id}" title="Löschen">✕</button></td></tr>`;
+  return `<div class="card"><h2>🩺 Arzttermine & Vorsorge</h2>
+    ${up.length ? `<h3>Anstehend</h3><table class="t">${up.map(row).join('')}</table>` : '<p class="small muted">Keine anstehenden Termine.</p>'}
+    <form class="hform apform" data-hf="appt"><input type="date" name="d" value="${t}" required><input type="time" name="t">
+      <input name="who" list="docList" placeholder="Arzt / Anlass" maxlength="40" required style="flex:1;min-width:140px"><input name="note" placeholder="Notiz (optional)" maxlength="60" style="flex:1;min-width:120px">
+      <datalist id="docList">${['Hausarzt', 'Zahnarzt', 'Frauenarzt', 'Hautarzt', 'Augenarzt', 'Urologe', 'Orthopäde', 'Internist', 'Blutabnahme', 'Physiotherapie', 'Ernährungsberatung'].map(x => `<option value="${x}">`).join('')}</datalist>
+      <button class="btn primary">＋ Termin</button></form>
+    ${past.length ? `<details style="margin-top:8px"><summary>Vergangene Termine</summary><table class="t">${past.map(row).join('')}</table></details>` : ''}
+    <h3 style="margin-top:16px">Vorsorge ${dueN ? `<span class="amp m">${dueN} offen</span>` : '<span class="amp g">alles im Plan</span>'}</h3>
+    <table class="t vtab">${vs.map(([k, n, , a0, , m, hint]) => { const last = (h.vors || {})[k], [c, txt] = age < a0 ? ['n', `ab ${a0} Jahren`] : dueState(last, m, true);
+      return `<tr><td><b>${n}</b><div class="small muted">${hint}</div></td><td class="n"><input type="date" data-h="vors" data-k="${k}" value="${last || ''}" max="${t}" aria-label="zuletzt am"><div>${amp(c, txt)}</div></td></tr>`; }).join('')}</table>
+    <p class="small muted" style="margin-bottom:0">Datum = zuletzt gemacht. Richtwerte der gesetzlichen Vorsorge; deine Ärztin bzw. dein Arzt kann andere Abstände empfehlen. Anstehende Termine erscheinen 14 Tage vorher auf „Heute“.</p></div>`;
+}
+function vaccCard() {
+  const h = hS(), age = S.profile.age || 40, t = iso(today());
+  const rows = VACC.map(([k, n, a0, m, hint]) => { const last = (h.vacc || {})[k], rec = age >= a0 && k !== 'fsme' && k !== 'masern';
+    const [c, txt] = dueState(last, m, rec);
+    return `<tr><td><b>${n}</b><div class="small muted">${hint}</div></td><td class="n"><input type="date" data-h="vacc" data-k="${k}" value="${last || ''}" max="${t}" aria-label="zuletzt geimpft"><div>${amp(c, txt)}</div></td></tr>`; });
+  const open = VACC.filter(([k, , a0, m]) => age >= a0 && k !== 'fsme' && k !== 'masern' && dueState((h.vacc || {})[k], m, true)[0] !== 'g').length;
+  return `<div class="card"><h2>💉 Impfungen ${open ? `<span class="amp m">${open} prüfen</span>` : '<span class="amp g">aktuell</span>'}</h2>
+    <table class="t vtab">${rows.join('')}</table>
+    <p class="small muted" style="margin-bottom:0">Datum der letzten Impfung aus dem Impfpass eintragen. Empfehlungen nach STIKO für Erwachsene (vereinfacht) – im Zweifel Impfpass beim Hausarzt prüfen lassen.</p></div>`;
+}
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset || !['vors', 'vacc'].includes(t.dataset.h)) return;
+  const h = hS(), box = (h[t.dataset.h] = h[t.dataset.h] || {});
+  if (t.value) box[t.dataset.k] = t.value; else delete box[t.dataset.k];
+  hRerender(); toast('✅ Gespeichert.');
+});
+document.addEventListener('submit', e => {
+  const f = e.target; if (!f.dataset || f.dataset.hf !== 'appt') return;
+  e.preventDefault(); const fd = new FormData(f), h = hS();
+  const a = { id: 'a' + Date.now().toString(36), d: String(fd.get('d')), t: String(fd.get('t') || ''), who: hEsc(fd.get('who')).slice(0, 40), note: hEsc(fd.get('note') || '').slice(0, 60) };
+  if (!a.d || !a.who) return;
+  h.appts = (h.appts || []).concat(a); hRerender(); toast('🩺 Termin gespeichert.');
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-h="apdel"]'); if (!t) return;
+  if (!confirm('Termin löschen?')) return;
+  const h = hS(); h.appts = (h.appts || []).filter(a => a.id !== t.dataset.id); hRerender();
 });
