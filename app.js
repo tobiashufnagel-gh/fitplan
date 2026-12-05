@@ -19,9 +19,9 @@ const ACTIVITY = [
 const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
 
 /* ---------- Speicher ---------- */
-const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null });
+const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null, kid: {} });
 // Diese Einstellungen gelten für den ganzen Haushalt (werden geteilt); alles andere im Profil ist persönlich
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'shopDays'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays'];
 // Haushalts-Einstellung ändern: im eigenen Profil und im geteilten Teil
 const setHH = (k, v) => { if (S.profile) S.profile[k] = v; S.hh = Object.assign(S.hh || {}, { [k]: v }); };
 const pickHH = p => { const o = {}; for (const k of HH_KEYS) if (p && p[k] !== undefined) o[k] = p[k]; return o; };
@@ -254,6 +254,7 @@ function nextOccurrence(f) {
 function factorFor(r, type, target = calc().target) {
   if (r.cake) return 1; // Kuchen: immer 1 Stück
   const mt = MEALTYPES.find(m => m.id === type);
+  if (!mt) return 1; // Genuss, Beilage, Drink: Portion wie im Rezept
   const share = S.profile.meals == 4 ? mt.s4 : mt.s3;
   const raw = target * share / nut(r).k;
   return Math.min(1.8, Math.max(0.6, Math.round(raw * 10) / 10));
@@ -301,6 +302,20 @@ function pool(type) {
   const ok = all.filter(r => !S.ban[r.id] && (S.profile.tofu || !hasTofu(r)));
   return ok.length ? ok : all;
 }
+// Kinderfreundlich: bekannte Kinder-Lieblinge bzw. überwiegend „milde“ Zutaten, nichts Scharfes/Exotisches.
+// Automatische Einschätzung, im Rezept per Knopf korrigierbar (S.kid, im Haushalt geteilt).
+const KID_POS = /nudel|pasta|spaghetti|makkaroni|lasagne|bolognese|pizza|pfannkuchen|pancake|crêpe|waffel|kaiserschmarrn|milchreis|griesbrei|grießbrei|frikadell|bulette|burger|nugget|schnitzel|fischstäbchen|kartoffelpüree|püree|pommes|wrap|quesadilla|toast|sandwich|omelett|rührei|hähnchen|hühnchen|chicken|käse|mac|gnocchi|risotto|reispfanne|muffin|porridge|müsli|kuchen|smoothie|shake|tomatensoße|tomatensauce|suppe/i;
+const KID_NEG = /indisch|tandoori|thai|asiat|masala|tikka|\bdal\b|shakshuka|fenchel|pilz|spargel|aubergine|chili|scharf|jalape|curry|kimchi|sriracha|harissa|wasabi|sushi|tatar|carpaccio|leber|niere|innerei|muschel|tintenfisch|kalmar|oktopus|garnele|shrimp|sardelle|kapern|oliven|rucola|sauerkraut|rote bete|rotebete|meerrettich|ingwer|espresso|kaffee|rum|wein|bier|likör|gin|tonic|salat mit|bitter|blauschimmel|gorgonzola|ziegenkäse|lamm/i;
+const KID_ING_NEG = ['fenchel', 'aubergine', 'artischocke', 'radieschen', 'currypaste', 'peperoni', 'kapern', 'oliven', 'garnelen', 'hering', 'raeucherlachs', 'rucola', 'sauerkraut', 'rotebete', 'kaffee', 'lamm', 'weichkaese'];
+const KID_ING_OK = ['nudeln', 'vknudeln', 'lasagne', 'kartoffel', 'suesskart', 'reis', 'vkreis', 'haehnchen', 'pute', 'putefilet', 'rinderhack', 'ei', 'kaese', 'gouda', 'mozzarella', 'parmesan', 'milch', 'griechjog', 'magerquark', 'skyr', 'joghurt01', 'passiert', 'tomate', 'tomatenmark', 'mais', 'erbsen', 'karotte', 'gurke', 'paprika', 'brokkoli', 'zucchini', 'banane', 'apfel', 'beeren', 'erdbeeren', 'hafer', 'vkbrot', 'weissbrot', 'wrap', 'mehl', 'vkmehl', 'butter', 'oel', 'zwiebel', 'bruehe', 'honig', 'zucker', 'kochschinken', 'schmand', 'sahne', 'frischk', 'huettenk', 'lachs', 'seelachs', 'thunfisch', 'mango', 'trauben', 'birne', 'nuesse', 'mandeln', 'kakao', 'schokolade', 'champignon', 'spinat', 'linsen', 'kichererbsen', 'kidney'];
+function isKid(r) {
+  if (S.kid && r.id in S.kid) return !!S.kid[r.id];
+  if (r.cake) return true;
+  if (KID_NEG.test(r.n) || r.ing.some(([k]) => KID_ING_NEG.includes(k))) return false;
+  if (r.ing.length > 10) return false;
+  const ok = r.ing.filter(([k]) => KID_ING_OK.includes(k)).length;
+  return KID_POS.test(r.n) ? ok >= r.ing.length * 0.6 : ok === r.ing.length && r.ing.length <= 6;
+}
 // Tofu-Gerichte nur auf Wunsch (Schalter im Profil)
 const hasTofu = r => r.ing.some(([k]) => /tofu/.test(k)) || /tofu/i.test(r.n);
 // Gewichtete Zufallsauswahl, die die Wochenregeln einhält:
@@ -321,6 +336,7 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
     if (isTM(r) && (st.tm || 0) < TM_MIN) x *= 4; // Thermomix-Rezepte bevorzugen, bis 4 erreicht sind
     if (S.profile.quick && isQuick(r)) x *= 2;     // Schnell & einfach bevorzugen (1 pro Tag wird zusätzlich garantiert)
     if (S.profile.med && isMed(r)) x *= 3;         // Mediterrane Küche bevorzugen
+    if (S.profile.kids && isKid(r)) x *= 2.5;      // Kinderfreundliche Gerichte bevorzugen
     if (r.healthy) x *= 2;                       // besonders gesunde Rezepte (Programm 21, Frisch und Gut) bevorzugen
     // Eiweißreiche Gerichte bevorzugen (Anteil der Kalorien aus Eiweiß; Ziel ≈ 30 %)
     const share = s.k ? s.p * 4 / s.k : 0;
@@ -613,6 +629,7 @@ function srcLabel(r) {
 function tags(r, date, type) {
   const t = [];
   if (S.profile && S.profile.med && isMed(r)) t.push('<span class="tag healthy">🫒 mediterran</span>');
+  if (S.profile && S.profile.kids && isKid(r)) t.push('<span class="tag kid">🧒 kinderfreundlich</span>');
   if (r.mine) t.push('<span class="tag df">🏠 Eigenes Rezept</span>');
   if (r.pack) t.push(`<span class="tag df">${srcLabel(r)}</span>`);
   if (r.healthy && r.pack) t.push('<span class="tag healthy">💚 besonders gesund</span>');
@@ -1341,7 +1358,7 @@ function vFortschritt() {
     <div class="badges">${ach.map(a => `<div class="badge ${a.done ? 'on' : ''}" title="${a.d}"><span class="bi">${a.i}</span><span class="bn">${a.n}</span></div>`).join('')}</div>
   </div>
   ${suppStatsCard()}
-  ${healthStatsCards()}
+  <div class="card linkcard" data-tab="gesundheit">❤️ <b>Gesundheit</b> <span class="small muted">– Bauchumfang, Schlaf, Schritte, Blutdruck, Blutwerte, Fotos ›</span></div>
   <div class="grid">
     <div class="card">
       <h2>⚖️ Gewicht eintragen</h2>
@@ -1363,6 +1380,35 @@ function kw(d) {
   return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
 }
 
+/* ---------- Einstellungen: Übersicht mit Untermenüs ---------- */
+let psec = null; // geöffneter Bereich (null = Übersicht)
+const PSECS = [
+  ['me', '👤', 'Körperdaten & Ziel', () => `${num(currentWeight(), 1)} kg → ${num(S.profile.goal, 1)} kg · ${num(calc().target)} kcal/Tag`],
+  ['food', '🥗', 'Ernährung & Einkauf', () => [S.profile.persons > 1 ? `${S.profile.persons} Personen` : '1 Person', S.profile.tm6 && 'Thermomix', S.profile.quick && 'Schnell', S.profile.med && 'Mediterran', S.profile.kids && 'Kinder', S.profile.mealprep && 'Meal-Prep'].filter(Boolean).join(' · ')],
+  ['train', '💪', 'Training', () => `${(S.profile.trainDays || []).length}× pro Woche · ${S.profile.level === 'fort' ? 'Fortgeschritten' : 'Einsteiger'}`],
+  ['supp', '💊', 'Supplements & Wasser', () => (suppList().length ? suppList().map(s => s.i).join(' ') : 'noch nichts ausgewählt')],
+  ['health', '❤️', 'Gesundheitsdaten', () => H_MODS.filter(([k]) => hOn(k)).map(m => m[1]).join(' ')],
+  ['feast', '🎉', 'Genusstage & Feiern', () => { const n = (S.feasts || []).length; return n ? `${n} eingetragen` : 'Feiertage, Geburtstage …'; }],
+  ['packs', '📚', 'Rezeptpakete', () => { const n = (S.packs || []).reduce((a, p) => a + (p.count || 0), 0); return n ? `${(S.packs || []).length} Paket(e) · ${n} Rezepte` : 'eigene Kochbücher importieren'; }],
+  ['share', '👥', 'Haushalt & meine Geräte', () => { const F = window.FPSync; return [F && F.code ? `Haushalt verbunden (${Math.max(1, memberNames().length)} Pers.)` : 'kein Haushalt', F && F.personal && F.personal.code ? 'Geräte verbunden' : ''].filter(Boolean).join(' · '); }],
+  ['voice', '🗣️', 'Stimme fürs Training', () => (localStorage.getItem('fitplan_voice') || 'system') === 'system' ? 'Handy-Stimme' : 'eigene Auswahl'],
+  ['data', '💾', 'Daten & Backup', () => 'Backup speichern / laden'],
+];
+function profileHead(mode) {
+  if (mode === 'all') return '<h1>⚙️ Willkommen bei FitPlan!</h1>';
+  if (mode === 'menu') return `<h1>⚙️ Einstellungen</h1>`;
+  const s = PSECS.find(x => x[0] === mode) || PSECS[0];
+  return `<button class="btn back" data-act="psecBack">‹ Einstellungen</button><h1>${s[1]} ${s[2]}</h1>`;
+}
+function settingsMenu() {
+  let sub = k => { try { return PSECS.find(x => x[0] === k)[3](); } catch (e) { return ''; } };
+  const group = (title, keys) => `<div class="smenu"><div class="smh">${title}</div>${keys.map(k => { const s = PSECS.find(x => x[0] === k);
+    return `<button class="smi" data-act="psec" data-k="${k}"><span class="smic">${s[1]}</span><span class="smt"><b>${s[2]}</b><span>${sub(k)}</span></span><span class="smc">›</span></button>`; }).join('')}</div>`;
+  return `<div class="profchip"><span class="pav">${(S.profile.name || '🙂').slice(0, 1).toUpperCase()}</span><div><b>${S.profile.name || 'Mein Profil'}</b><div class="small muted">${num(calc().target)} kcal/Tag · BMI ${num(calc().bmi, 1)}</div></div></div>
+    ${group('Ich', ['me', 'train', 'supp', 'health'])}
+    ${group('Essen & Planung', ['food', 'feast', 'packs'])}
+    ${group('App', ['share', 'voice', 'data'])}`;
+}
 function vProfil() {
   const p = S.profile || Object.assign({ sex: 'm', age: 40, height: 178, weight: 100, goal: 85, activity: 1.2, rate: 0.5, diet: 'alles', meals: 3, mealprep: false, trainDays: [0, 2, 4], level: 'ein', cardio: 'gehen', shopDays: [5] }, S.hh || {});
   const sd = (p.shopDays || [5]).map(Number);
@@ -1383,11 +1429,13 @@ function vProfil() {
   }
   const saveBtn = S.profile ? '<div class="row" style="margin-top:12px"><button class="btn primary" data-stay="1">💾 Speichern</button></div>' : '';
   const chips = (name, sel) => `<div class="chips">${DAYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`;
-  return `<h1>⚙️ ${S.profile ? 'Profil & Einstellungen' : 'Willkommen bei FitPlan!'}</h1>
+  const mode = !S.profile ? 'all' : (psec || 'menu'), sx = k => (mode === 'all' || mode === k ? '' : ' hid');
+  return `${profileHead(mode)}
   ${S.profile ? '' : '<div class="card info">Gib ein paar Daten ein – daraus berechnet die App dein Kalorienziel, einen Wochen-Ernährungsplan mit Einkaufsliste und einen Trainingsplan. Alle Daten bleiben nur auf diesem Gerät.</div>'}
-  ${result}
+  <div class="${sx('me')}">${result}</div>
+  ${mode === 'menu' ? settingsMenu() : ''}
   <form id="pform">
-    <div class="card"><h2>Körperdaten & Ziel <span class="small muted">· persönlich</span></h2><div class="form-grid">
+    <div class="card${sx('me')}"><h2>Körperdaten & Ziel <span class="small muted">· persönlich</span></h2><div class="form-grid">
       <label class="f">Name (für den Haushalt)<input name="name" maxlength="30" value="${String(p.name || '').replace(/"/g, '')}" placeholder="z. B. Tobias"></label>
       <label class="f">Geschlecht ${sel('sex', [['m', 'männlich'], ['w', 'weiblich']], p.sex)}</label>
       <label class="f">Alter (Jahre)<input type="number" name="age" min="16" max="99" value="${p.age}" inputmode="numeric" required></label>
@@ -1397,7 +1445,7 @@ function vProfil() {
       <label class="f">Alltagsaktivität ${sel('activity', ACTIVITY, p.activity)}</label>
       <label class="f">Abnehm-Tempo ${sel('rate', RATES, p.rate)}</label>
     </div>${saveBtn}</div>
-    <div class="card"><h2>Ernährung & Einkauf <span class="small muted">· gilt für den ganzen Haushalt</span></h2><div class="form-grid">
+    <div class="card${sx('food')}"><h2>Ernährung & Einkauf <span class="small muted">· gilt für den ganzen Haushalt</span></h2><div class="form-grid">
       <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
       <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
       <label class="f">Fleisch pro Woche ${sel('meat', [['dge', 'max. 300 g (DGE-Empfehlung)'], ['mittel', 'max. 600 g'], ['frei', 'keine Begrenzung']], p.meat || 'dge')}</label>
@@ -1410,13 +1458,14 @@ function vProfil() {
       <label class="f">Thermomix TM6 ${sel('tm6', [['0', 'Nein'], ['1', 'Ja – mind. 4 TM-Rezepte pro Woche']], p.tm6 ? '1' : '0')}</label>
       <label class="f">Schnell & einfach ${sel('quick', [['0', 'Normal'], ['1', 'Bevorzugen – täglich 1 Hauptgericht schnell (≤ 20 Min., ≤ 5 Zutaten) oder ohne Kochen']], p.quick ? '1' : '0')}</label>
       <label class="f">Mediterrane Küche ${sel('med', [['0', 'Normal'], ['1', 'Bevorzugen (Olivenöl, Gemüse, Hülsenfrüchte, Fisch, Feta …)']], p.med ? '1' : '0')}</label>
+      <label class="f">Kinderfreundliche Gerichte ${sel('kids', [['0', 'Normal'], ['1', 'Bevorzugen & markieren 🧒']], p.kids ? '1' : '0')}</label>
       <label class="f">Tofu-Gerichte ${sel('tofu', [['0', 'Nein, nicht einplanen'], ['1', 'Ja, dürfen vorkommen']], p.tofu ? '1' : '0')}</label>
     </div>
     <p class="small muted">An welchen Tagen gehst du einkaufen? Die Einkaufsliste deckt jeweils die Tage bis zum nächsten Einkauf ab.</p>
     ${chips('sd', sd)}
     ${saveBtn}
     </div>
-    <div class="card"><h2>Training <span class="small muted">· persönlich</span></h2>
+    <div class="card${sx('train')}"><h2>Training <span class="small muted">· persönlich</span></h2>
       <p class="small muted">An welchen Tagen kannst du trainieren?</p>
       ${chips('td', p.trainDays.map(Number))}
       <div class="form-grid" style="margin-top:12px">
@@ -1425,25 +1474,78 @@ function vProfil() {
       </div>
       ${saveBtn}
     </div>
-    <div class="row"><button class="btn primary">${S.profile ? 'Speichern & Pläne aktualisieren' : 'Los geht’s – Pläne erstellen'}</button></div>
+    <div class="row${S.profile ? ' hid' : ''}"><button class="btn primary">Los geht’s – Pläne erstellen</button></div>
   </form>
-  <div class="card note" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
-  ${syncCard()}
-  ${myDevicesCard()}
-  ${S.profile ? packsCard() : ''}
-  ${S.profile ? vFeasts() : ''}
-  ${S.profile ? suppSettingsCard() : ''}
-  ${S.profile ? healthSettingsCard() : ''}
-  ${S.profile ? voiceCard() : ''}
-  <div class="card"><h2>Daten & Geräte</h2><div class="row">
+  <div class="card note${sx('me')}" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
+  <div class="${sx('share')}">${syncCard()}${myDevicesCard()}</div>
+  <div class="${sx('packs')}">${S.profile ? packsCard() : ''}</div>
+  <div class="${sx('feast')}">${S.profile ? vFeasts() : ''}</div>
+  <div class="${sx('supp')}">${S.profile ? suppSettingsCard() : ''}</div>
+  <div class="${sx('health')}">${S.profile ? healthSettingsCard() : ''}</div>
+  <div class="${sx('voice')}">${S.profile ? voiceCard() : ''}</div>
+  <div class="card${sx('data')}"><h2>Daten & Backup</h2><div class="row">
     ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
     <label class="btn">⬆️ Backup laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
     ${S.profile ? '<button class="btn danger" data-act="reset">Alles löschen</button>' : ''}
   </div><p class="small muted" style="margin-bottom:0">Daten werden nur auf diesem Gerät gespeichert. Mit „Backup speichern“ und „Backup laden“ kannst du deine Daten z. B. vom PC aufs Handy übertragen.</p></div>`;
 }
 
-const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil };
-const TABS = [['heute', 'Heute', '🏠'], ['ernaehrung', 'Essen', '🥗'], ['einkauf', 'Einkauf', '🛒'], ['training', 'Training', '💪'], ['fortschritt', 'Verlauf', '📈'], ['zyklus', 'Zyklus', '🌸'], ['profil', 'Profil', '⚙️']];
+/* ---------- Seiten aus dem ☰-Menü ---------- */
+const vGesundheit = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${healthStatsCards() || `<div class="card">Alle Gesundheitsdaten sind ausgeschaltet. <button class="btn" data-act="gosettings" data-k="health">Auswählen</button></div>`}`;
+const vArzt = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${docsCard()}${vaccCard()}`;
+const vRezepte = () => `<p class="small muted" style="margin-top:-6px">Alle Rezepte durchstöbern, Favoriten ⭐ setzen und Gerichte ausschließen 🚫.</p><div class="card">${recipeManager()}</div>`;
+// Genuss-Seite: eingetragene Feste + Genuss-Rezepte zum Stöbern + Tipps
+let gFilter = 'alle';
+const G_CATS = [['alle', '✨ Alle'], ['pizza', '🍕 Pizza & Flammkuchen', /pizza|flammkuchen/i], ['burger', '🍔 Burger & Co.', /burger|sandwich|pulled|hot ?dog|toast/i],
+  ['grill', '🔥 Grill & Steak', /steak|rib|bistecca|grill|spareribs|bbq|barbecue|braten/i], ['suess', '🍰 Süßes', /schoko|kuchen|dessert|eis|s.mores|banan|muffin|waffel|pfannkuchen|kaiserschmarrn|tiramisu|creme|crème|mousse|torte|keks|plätzchen|stollen/i]];
+const gCat = r => (G_CATS.slice(1).find(c => c[2].test(r.n)) || ['sonst'])[0];
+function genussCard() {
+  const list = RECIPES.filter(r => r.t === 'genuss' && !S.ban[r.id] && (S.profile.diet !== 'veg' || r.veg)).sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n, 'de'));
+  const shown = gFilter === 'alle' ? list : list.filter(r => gCat(r) === gFilter);
+  const cats = G_CATS.filter(([k]) => k === 'alle' || list.some(r => gCat(r) === k));
+  return `<div class="card"><h2>🍽️ Genuss-Rezepte <span class="small muted">· ${list.length}</span></h2>
+    <p class="small muted">Für Feiertage, Grillabende und Pizza-Abende – diese Gerichte plant die App nicht in den Abnehm-Plan ein.</p>
+    <div class="chips gchips">${cats.map(([k, l]) => `<button class="chipbtn ${gFilter === k ? 'on' : ''}" data-act="gfilter" data-k="${k}">${l}</button>`).join('')}</div>
+    <div class="ggrid">${shown.map(r => `<button class="gtile" data-act="recipeView" data-id="${r.id}">${thumb(r, 'gimg')}
+      <span class="gn">${S.fav[r.id] ? '⭐ ' : ''}${r.n}</span><span class="gk">${num(nut(r).k)} kcal · ${r.min} Min.</span></button>`).join('') || '<p class="small muted">Keine Rezepte in dieser Kategorie.</p>'}</div></div>`;
+}
+const genussTips = () => `<div class="card gtips"><h2>💡 Genießen ohne schlechtes Gewissen</h2><ul>
+  <li><b>Ein Genusstag macht nichts kaputt.</b> Entscheidend ist der Durchschnitt der Woche – danach einfach normal weiter nach Plan.</li>
+  <li><b>Tagsüber leicht & eiweißreich</b> (z. B. Skyr, Eier, Salat mit Hähnchen) – dann bleibt am Abend Spielraum.</li>
+  <li><b>Erst Eiweiß und Gemüse</b>, dann Pizza oder Nudeln – das sättigt und bremst den Blutzucker.</li>
+  <li><b>Bewusst genießen:</b> langsam essen, kleiner Teller, beim Nachschlag kurz 10 Minuten warten.</li>
+  <li><b>Getränke zählen mit:</b> Wasser zwischendurch, Alkohol in Maßen (1 Glas ≈ 120 kcal).</li>
+  <li><b>Am Tag danach:</b> viel trinken, Spaziergang – die Waage zeigt oft 1–2 kg mehr, das ist Wasser, kein Fett.</li></ul></div>`;
+const vFeste = () => `${vFeasts()}${genussCard()}${genussTips()}`;
+const vHaushalt = () => `${syncCard()}${myDevicesCard()}`;
+const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil,
+  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt };
+// Untere Leiste: die täglichen Bereiche, jeweils mit eigener dezenter Farbe
+const TABS = [['heute', 'Heute', '🏠', '#1f8a5b'], ['ernaehrung', 'Essen', '🥗', '#d0782a'], ['einkauf', 'Einkauf', '🛒', '#2f6fb0'], ['training', 'Training', '💪', '#c2453d'], ['fortschritt', 'Verlauf', '📈', '#7a5cc2']];
+// ☰-Menü: seltener genutzte Bereiche (Platz für Erweiterungen)
+const DRAWER = [
+  ['zyklus', '🌸', 'Zyklus', '#e8789f', () => isWoman()],
+  ['gesundheit', '❤️', 'Gesundheit', '#d0453f', () => true],
+  ['arzt', '🩺', 'Arzttermine & Impfungen', '#2f6fb0', () => true],
+  ['rezepte', '📖', 'Rezeptbuch', '#d0782a', () => true],
+  ['feste', '🎉', 'Genusstage & Feiern', '#c9a227', () => true],
+  ['haushalt', '👥', 'Haushalt & Geräte', '#1f8a5b', () => true],
+];
+const PAGE_TITLES = Object.fromEntries([...TABS.map(t => [t[0], t[2] + ' ' + t[1]]), ...DRAWER.map(d => [d[0], d[1] + ' ' + d[2]]), ['profil', '⚙️ Einstellungen']]);
+const pageColor = () => (TABS.find(t => t[0] === tab) || DRAWER.find(d => d[0] === tab) || [, , , '#1f8a5b'])[3];
+function drawerHtml() {
+  const p = S.profile, F = window.FPSync;
+  return `<div class="dpanel" role="dialog" aria-label="Menü">
+    <div class="dhead"><span class="pav">${p ? (p.name || '🙂').slice(0, 1).toUpperCase() : '🙂'}</span><div><b>${p ? p.name || 'Mein Profil' : 'FitPlan'}</b>
+      <div class="small muted">${F && F.code ? '👥 Haushalt verbunden' : 'kein Haushalt verbunden'}</div></div></div>
+    <div class="dsec">Mehr Bereiche</div>
+    ${DRAWER.filter(d => d[4]()).map(([k, i, n, c]) => `<button class="ditem ${tab === k ? 'on' : ''}" data-tab="${k}" style="--c:${c}"><span class="dic">${i}</span>${n}</button>`).join('')}
+    <div class="dfoot"><button class="ditem" data-act="gosettings" style="--c:#66736d"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
+}
+function openDrawer(open) {
+  const d = $('#drawer'); if (open) d.innerHTML = drawerHtml();
+  d.classList.toggle('open', open); d.setAttribute('aria-hidden', open ? 'false' : 'true'); document.body.classList.toggle('noscroll', open);
+}
 
 // Bereits geplante Tofu-Gerichte (ab heute) austauschen, solange Tofu nicht gewünscht ist
 function purgeTofu() {
@@ -1458,11 +1560,15 @@ function purgeTofu() {
 function render() {
   if (tab === 'zyklus' && !isWoman()) tab = S.profile ? 'heute' : 'profil';
   if (purgeTofu()) save();
-  $('#nav').innerHTML = TABS.filter(([id]) => id !== 'zyklus' || isWoman()).map(([id, n, i]) =>
-    `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" ${!S.profile && id !== 'profil' ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
+  if (!VIEWS[tab]) tab = 'heute';
+  $('#nav').innerHTML = TABS.map(([id, n, i, c]) =>
+    `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" style="--c:${c}" ${!S.profile ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
+  $('#apptitle').textContent = S.profile ? PAGE_TITLES[tab] || '🥗 FitPlan' : '🥗 FitPlan';
+  document.body.style.setProperty('--pc', pageColor());
+  document.body.classList.toggle('nosetup', !S.profile);
   $('#view').innerHTML = VIEWS[tab]();
 }
-function go(t) { tab = t; week = weekKey(new Date()); period = null; render(); window.scrollTo(0, 0); }
+function go(t) { openDrawer(false); if (t === 'profil' && tab !== 'profil') psec = null; tab = t; week = weekKey(new Date()); period = null; render(); window.scrollTo(0, 0); }
 
 let toastTimer;
 function toast(msg) {
@@ -1477,7 +1583,7 @@ function openRecipe(ctx) {
   modalCtx = ctx;
   const r = R(ctx.date ? mealDay(parse(ctx.date))[ctx.type] : ctx.id);
   const type = r.t, f = S.profile ? factorFor(r, type) : 1, n = nut(r, f);
-  const mt = MEALTYPES.find(m => m.id === type);
+  const mt = MEALTYPES.find(m => m.id === type) || { genuss: { icon: '🍷', n: 'Genuss' }, beilage: { icon: '🥗', n: 'Beilage' }, drink: { icon: '🥤', n: 'Getränk' } }[type] || { icon: '🍽️', n: 'Rezept' };
   const date = ctx.date ? parse(ctx.date) : null;
   const alts = ctx.date ? pool(type).filter(x => x.id !== r.id)
     .sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n))
@@ -1518,6 +1624,7 @@ function openRecipe(ctx) {
       ${ctx.date ? `<button class="btn" data-act="skip" data-date="${ctx.date}" data-t="${type}">🍴 Auswärts / entfällt</button>` : ''}
       <button class="btn ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}">⭐ ${S.fav[r.id] ? 'Favorit' : 'Als Favorit'}</button>
       <button class="btn ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}">🚫 ${S.ban[r.id] ? 'Ausgeschlossen' : 'Nicht mehr vorschlagen'}</button>
+      ${S.profile && S.profile.kids ? `<button class="btn ${isKid(r) ? 'on' : ''}" data-act="kidToggle" data-id="${r.id}" title="Einschätzung korrigieren">🧒 ${isKid(r) ? 'Kinderfreundlich ✓' : 'Für Kinder? Markieren'}</button>` : ''}
     </div>
     ${ctx.date ? `<h3 style="margin-top:18px">🔁 Stattdessen essen</h3><div class="alts">${alts}</div>` : ''}
   </div>`;
@@ -1588,7 +1695,7 @@ function replaceBanned(id) {
 /* ---------- Events ---------- */
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-act]');
-  if (!t) { if (e.target.id === 'modal') closeModal(); return; }
+  if (!t) { if (e.target.id === 'modal') closeModal(); if (e.target.id === 'drawer') openDrawer(false); return; }
   if (t.dataset.tab) { go(t.dataset.tab); return; }
   const a = t.dataset.act, di = Number(t.dataset.d), ty = t.dataset.t;
   if (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && t.type !== 'checkbox')) return; // via change-Event
@@ -1710,6 +1817,17 @@ document.addEventListener('click', async e => {
     case 'close': closeModal(); return;
     case 'myBreakfast': openMyBreakfast(); return;
     case 'findBreakfast': openFindBreakfast(); return;
+    case 'drawer': if (!S.profile) return; openDrawer(!$('#drawer').classList.contains('open')); return;
+    case 'gosettings': openDrawer(false); if (!S.profile) return; tab = 'profil'; psec = t.dataset.k || null; render(); window.scrollTo(0, 0); return;
+    case 'psec': psec = t.dataset.k; render(); window.scrollTo(0, 0); return;
+    case 'gfilter': { gFilter = t.dataset.k; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+    case 'psecBack': psec = null; render(); window.scrollTo(0, 0); return;
+    case 'kidToggle': { // automatische Einschätzung „kinderfreundlich“ korrigieren (gilt für den Haushalt)
+      const id = t.dataset.id, now = isKid(R(id)); S.kid = S.kid || {};
+      delete S.kid[id]; if (isKid(R(id)) === now) S.kid[id] = !now;
+      save(); render(); if (modalCtx) openRecipe(modalCtx);
+      toast(isKid(R(id)) ? '🧒 Als kinderfreundlich markiert.' : 'Nicht mehr als kinderfreundlich markiert.'); return;
+    }
     case 'meCreate': window.FPSync.meCreate(); toast('🔑 Code erzeugt – jetzt auf dem anderen Gerät eingeben.'); setTimeout(render, 800); return;
     case 'meLeave': if (!confirm('Dieses Gerät vom persönlichen Abgleich trennen? Die Daten bleiben auf diesem Gerät erhalten.')) return; window.FPSync.meLeave(); render(); return;
     case 'newPerson': {
@@ -1824,7 +1942,7 @@ document.addEventListener('submit', e => {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
       mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
-      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
+      breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', kids: fd.get('kids') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
     };
     if (!p.shopDays.length) p.shopDays = [5];
@@ -1838,7 +1956,7 @@ document.addEventListener('submit', e => {
     const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
     // Essensplan nur neu würfeln, wenn sich Haushalts-Einstellungen wirklich ändern (nicht, wenn ein neues Mitglied nur seine Körperdaten anlegt)
     const hhChanged = k => S.hh ? JSON.stringify(S.hh[k]) !== JSON.stringify(p[k]) : changed(k);
-    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'kids', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     S.hh = pickHH(p);
     if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();

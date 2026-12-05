@@ -212,7 +212,7 @@ document.addEventListener('click', e => {
   const sp = e.target.closest('[data-sp]'), cy = e.target.closest('[data-cy]');
   if (sp) {
     const a = sp.dataset.sp;
-    if (a === 'setup') { go('profil'); setTimeout(() => { const el = document.getElementById('suppset'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return; }
+    if (a === 'setup') { go('profil'); psec = 'supp'; render(); window.scrollTo(0, 0); return; }
     const s = suppList().find(x => x.id === sp.dataset.id); if (!s) return;
     const d = iso(today()); S.suppLog = S.suppLog || {}; const log = (S.suppLog[d] = S.suppLog[d] || {});
     log[s.id] = Math.max(0, Math.round(((log[s.id] || 0) + (a === 'plus' ? s.step : -s.step)) * 100) / 100);

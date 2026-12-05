@@ -16,10 +16,16 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <header class="appbar">
+    <button class="abtn" data-act="drawer" aria-label="Menü öffnen"><span class="burger"><i></i><i></i><i></i></span></button>
+    <div class="apptitle" id="apptitle">🥗 FitPlan</div>
+    <button class="abtn" data-act="gosettings" aria-label="Einstellungen">⚙️</button>
+  </header>
   <header class="top">
     <div class="brand">🥗 FitPlan</div>
     <nav id="nav"></nav>
   </header>
+  <div id="drawer" class="drawer" aria-hidden="true"></div>
   <main id="view"></main>
   <div id="modal" class="modal hidden"></div>
   <div id="toast" role="status" aria-live="polite"></div>

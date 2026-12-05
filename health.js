@@ -143,9 +143,7 @@ function healthStatsCards() {
       <label class="btn primary" style="display:inline-block;margin-top:8px">📷 Foto hinzufügen<input type="file" accept="image/*" capture="environment" id="photoIn" hidden></label>
       <p class="small muted" style="margin-bottom:0">Fotos bleiben nur auf diesem Gerät (nicht im Haushalt, nicht im Backup). Tipp: einmal im Monat, gleiches Licht, gleiche Stelle, gleiche Kleidung.</p></div>`);
   if (hOn('photos')) setTimeout(renderPhotos, 0);
-  if (hOn('docs')) out.push(docsCard());
-  if (hOn('vacc')) out.push(vaccCard());
-  return out.length ? `<h2 class="sect">❤️ Gesundheit</h2>${out.join('')}` : '';
+  return out.join('');
 }
 
 /* ---------- Fotos (IndexedDB, nur lokal) ---------- */

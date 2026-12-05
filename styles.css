@@ -592,3 +592,61 @@ main { overflow-x: clip; }
 .mood { padding: 4px 0; font-size: 24px; min-width: 0; }
 .row > * { min-width: 0; }
 .hcard .row { flex-wrap: wrap; }
+.tag.kid { background: #fff0d9; color: #a0521a; }
+
+/* ============ Einstellungen: Menü mit Unterseiten ============ */
+.hid { display: none !important; }
+.btn.back { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 4px 0; margin-bottom: 2px; }
+.profchip { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; margin-bottom: 16px; }
+.pav { width: 46px; height: 46px; border-radius: 50%; background: var(--grad); color: #fff; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center; flex: none; }
+.smenu { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 16px; overflow: hidden; }
+.smh { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 12px 16px 4px; }
+.smi { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.smh + .smi { border-top: 0; }
+.smi:hover, .smi:active { background: #f5f9f7; }
+.smic { font-size: 22px; width: 34px; height: 34px; border-radius: 10px; background: #f1f6f3; display: flex; align-items: center; justify-content: center; flex: none; }
+.smt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.smt span { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smc { color: #b8c2bd; font-size: 22px; }
+
+/* ============ Navigation: Kopfleiste (☰ · Titel · ⚙️), untere Leiste, Seitenmenü ============ */
+.appbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 6px; background: rgba(255,255,255,.9); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--line); }
+.abtn { width: 44px; height: 44px; border: 0; background: none; border-radius: 12px; font-size: 22px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.abtn:hover, .abtn:active { background: #f1f4f2; }
+.burger { display: inline-flex; flex-direction: column; gap: 4px; }
+.burger i { display: block; width: 20px; height: 2.4px; border-radius: 2px; background: var(--pc, #1f8a5b); }
+.apptitle { flex: 1; text-align: center; font-weight: 800; font-size: 17px; color: var(--pc, #1f8a5b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.nosetup .appbar .abtn { visibility: hidden; }
+.top .brand { display: none; }
+@media (min-width: 761px) { .top { position: static; justify-content: center; } #nav { justify-content: center; } }
+#nav button.on { background: color-mix(in srgb, var(--c) 13%, #fff) !important; color: var(--c) !important; box-shadow: none !important; }
+#nav button.on span { transform: translateY(-1px) scale(1.12); transition: transform .2s; }
+@media (max-width: 760px) { #nav button { font-size: 11px; } }
+.drawer { position: fixed; inset: 0; z-index: 80; background: rgba(20,30,25,0); pointer-events: none; transition: background .25s; }
+.drawer.open { background: rgba(20,30,25,.38); pointer-events: auto; }
+.dpanel { position: absolute; top: 0; left: 0; bottom: 0; width: min(82vw, 320px); background: var(--card); box-shadow: 4px 0 24px rgba(0,0,0,.12);
+  transform: translateX(-102%); transition: transform .28s cubic-bezier(.3,.7,.2,1); display: flex; flex-direction: column; padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)); overflow-y: auto; }
+.drawer.open .dpanel { transform: translateX(0); }
+.dhead { display: flex; align-items: center; gap: 12px; padding: 6px 6px 14px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.dsec { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 4px; }
+.ditem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 8px; border: 0; background: none; border-radius: 12px; font: inherit; font-size: 15px; color: var(--text); text-align: left; cursor: pointer; }
+.ditem:hover, .ditem:active { background: color-mix(in srgb, var(--c) 8%, #fff); }
+.ditem.on { background: color-mix(in srgb, var(--c) 12%, #fff); color: var(--c); font-weight: 700; }
+.dic { width: 36px; height: 36px; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 19px; background: color-mix(in srgb, var(--c) 14%, #fff); flex: none; }
+.dfoot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+.linkcard { cursor: pointer; }
+.linkcard:active { transform: scale(.99); }
+@media (prefers-reduced-motion: reduce) { .dpanel, .drawer { transition: none; } }
+
+/* ============ Genuss-Seite ============ */
+.gchips { margin: 4px 0 12px; }
+.ggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.gtile { display: flex; flex-direction: column; text-align: left; border: 0; padding: 0; background: #fffaf2; border-radius: 14px; overflow: hidden; cursor: pointer; font: inherit; color: var(--text); box-shadow: 0 1px 2px rgba(120,80,20,.06), 0 4px 12px rgba(160,110,30,.08); transition: transform .15s; }
+.gtile:active { transform: scale(.97); }
+.gimg { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 34px; background: #fdf0d8; }
+.gn { font-weight: 700; font-size: 13.5px; line-height: 1.25; padding: 8px 10px 2px; }
+.gk { font-size: 12px; color: var(--muted); padding: 0 10px 10px; }
+.gtips { background: linear-gradient(120deg, #fffaf0, #fff); border-left: 5px solid #e2b33c; border-radius: 0 var(--radius) var(--radius) 0; }
+.gtips ul { margin: 0; padding-left: 18px; } .gtips li { margin: 5px 0; font-size: 14px; }
+@media (max-width: 420px) { .ggrid { grid-template-columns: 1fr 1fr; } }
