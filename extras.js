@@ -1,4 +1,4 @@
-// FitPlan – Zusatzbereiche: Supplements & Wasser (persönlich) und Zyklus-Tracker (für Frauen, persönlich).
+// Leo – Zusatzbereiche: Supplements & Wasser (persönlich) und Zyklus-Tracker (für Frauen, persönlich).
 // Diese Daten liegen nur auf dem eigenen Gerät und werden NICHT mit dem Haushalt geteilt.
 // Wird vor app.js geladen; die Funktionen werden von app.js beim Zeichnen aufgerufen.
 

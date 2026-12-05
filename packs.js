@@ -165,8 +165,8 @@ document.addEventListener('click', async e => {
   if (t.dataset.act === 'packDel') {
     if (confirm(`Rezeptpaket „${p.name}“ entfernen? Die Gerichte verschwinden aus allen künftigen Plänen.`)) removePack(p.code);
   } else {
-    const text = `Rezeptpaket „${p.name}“ für FitPlan – unter ⚙️ Profil → 📚 Private Rezeptpakete diesen Paket-Code eingeben: ${p.code}`;
-    try { if (navigator.share) await navigator.share({ title: 'FitPlan-Rezeptpaket', text }); else { await navigator.clipboard.writeText(p.code); toast('📋 Paket-Code kopiert.'); } }
+    const text = `Rezeptpaket „${p.name}“ für Leo – unter ⚙️ Profil → 📚 Private Rezeptpakete diesen Paket-Code eingeben: ${p.code}`;
+    try { if (navigator.share) await navigator.share({ title: 'Leo-Rezeptpaket', text }); else { await navigator.clipboard.writeText(p.code); toast('📋 Paket-Code kopiert.'); } }
     catch (err) { if (err && err.name !== 'AbortError') prompt('Paket-Code kopieren:', p.code); }
   }
 }, true);

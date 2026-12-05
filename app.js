@@ -1,5 +1,5 @@
 'use strict';
-/* FitPlan – Ernährungs- & Trainingsplaner. Alle Daten bleiben lokal im Browser (localStorage). */
+/* Leo – werde geschmeidig wie ein Leopard. Ernährungs- & Trainingsplaner. Alle Daten bleiben lokal im Browser (localStorage). */
 
 const STORE = 'fitplan_v1';
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -536,23 +536,36 @@ function minutesFor(type, wk) {
   if (type === 'ruhe') return 0;
   const lv = S.profile.level === 'fort' ? 1 : 0;
   const base = WORKOUTS[type].min[lv];
-  if (type === 'kraft' || type === 'mobil') return base;
+  if (type === 'kraft' || type === 'mobil' || WORKOUTS[type].sport) return base;
+  if (type === 'hiit' || type === 'pilates') return Math.min(base + 5 * Math.floor(weekIndex(wk) / 4), base + 10); // langsam steigern, max. +10 Min.
   const cap = lv ? 75 : 60; // Ausdauer: alle 2 Wochen +5 Minuten
   return Math.min(base + 5 * Math.floor(weekIndex(wk) / 2), Math.max(cap, base));
 }
 const kraftSets = wk => (S.profile.level === 'fort' || weekIndex(wk) >= 4) ? 3 : 2;
+// Feste Sporttermine der Woche (Volleyball in der Halle bzw. Beach – auf Wunsch saisonal: Beach Mai–Sep, Halle Okt–Apr)
+function sportDays(wk) {
+  const p = S.profile, m = addDays(parse(wk), 3).getMonth(), summer = m >= 4 && m <= 8, out = {};
+  const auto = p.season !== false;
+  for (const d of (p.vbDays || [])) if (!auto || !summer) out[d] = 'volleyball';
+  for (const d of (p.beachDays || [])) if (!auto || summer) out[d] = 'beach';
+  return out;
+}
 function genWorkouts(wk) {
-  const sel = S.profile.trainDays.map(Number).sort((a, b) => a - b);
-  const n = sel.length, sc = n >= 5 ? 3 : n >= 2 ? 2 : 0;
+  const sp = sportDays(wk);
+  const sel = S.profile.trainDays.map(Number).filter(d => !(d in sp)).sort((a, b) => a - b);
+  const n = sel.length, sc = n >= 5 ? 3 : n >= 2 ? 2 : n === 1 && Object.keys(sp).length ? 1 : 0;
   const kraftDays = new Set();
   for (let k = 0; k < sc; k++) kraftDays.add(sel[Math.ceil(k * n / sc)]);
   const pref = S.profile.cardio || 'gehen';
+  const extra = [S.profile.hiit && 'hiit', S.profile.pilates && 'pilates'].filter(Boolean); // je 1× pro Woche statt einer Ausdauereinheit
   let ci = 0;
   const arr = [];
   for (let i = 0; i < 7; i++) {
     let type = 'ruhe';
-    if (sel.includes(i)) {
+    if (sp[i]) type = sp[i];
+    else if (sel.includes(i)) {
       if (kraftDays.has(i)) type = 'kraft';
+      else if (extra.length) type = extra.shift();
       else { type = (S.profile.level === 'fort' && ci % 2 === 1) ? 'intervall' : pref; ci++; }
     }
     arr.push({ type, min: minutesFor(type, wk), done: false });
@@ -1055,9 +1068,25 @@ function buildSteps(wo, wk) {
       const b = Math.min(120, left); steps.push({ kind: 'work', n: 'Sehr schnell / bergauf', sec: b, anim: 'march', cues: ['Arme kräftig mitschwingen', 'Atmung wird deutlich schneller'], label: `Intervall ${k}`, fast: true }); left -= b; k++;
     }
     steps.push({ kind: 'warm', n: 'Locker auslaufen', sec: cool + Math.max(0, left), anim: 'march', cues: ['Puls langsam runterkommen lassen'], label: 'Abschluss' });
+  } else if (wo.type === 'hiit') {
+    // 3 Min. aufwärmen, dann Runden aus 40/20 (Einsteiger 30/30), 2 Min. auslaufen
+    const work = lv ? 40 : 30, rest = lv ? 20 : 30, n = Math.max(6, Math.round((wo.min * 60 - 300) / (work + rest)));
+    steps.push({ kind: 'warm', n: 'Locker aufwärmen', sec: 180, anim: 'march', cues: ['Marschieren, Arme kreisen', 'Puls langsam steigern'], label: 'Aufwärmen' });
+    for (let i = 0; i < n; i++) {
+      const [nm, an, cues] = HIIT_EX[i % HIIT_EX.length];
+      steps.push({ kind: 'work', n: nm, sec: work, anim: an, cues, target: `${work} Sek. Vollgas – so viel wie sauber geht`, label: `Intervall ${i + 1}/${n}`, fast: true });
+      if (i < n - 1) steps.push({ kind: 'rest', n: 'Pause', sec: rest, label: 'Durchatmen' });
+    }
+    steps.push({ kind: 'warm', n: 'Auslaufen & Dehnen', sec: 120, anim: 'arms', cues: ['Puls kommt langsam runter'], label: 'Abschluss' });
+  } else if (wo.type === 'pilates') {
+    const rounds = wo.min >= 25 ? 2 : 1;
+    for (let r = 0; r < rounds; r++) PILATES_EX.forEach(([nm, sec, an, cues], i) => {
+      steps.push({ kind: 'work', n: nm, sec: lv ? sec + 15 : sec, anim: an, cues, target: 'langsam & kontrolliert', label: `Runde ${r + 1}/${rounds} · Übung ${i + 1}/${PILATES_EX.length}` });
+      if (!(r === rounds - 1 && i === PILATES_EX.length - 1)) steps.push({ kind: 'rest', n: 'Kurz lösen', sec: 15, label: 'Übergang' });
+    });
   } else {
     const W = WORKOUTS[wo.type];
-    steps.push({ kind: 'work', n: W.n, sec: wo.min * 60, anim: wo.type === 'mobil' ? 'arms' : 'march', cues: [W.desc], label: 'Ausdauer', long: true });
+    steps.push({ kind: 'work', n: W.n, sec: wo.min * 60, anim: wo.type === 'mobil' ? 'arms' : 'march', cues: [W.desc], label: W.sport ? 'Sport' : 'Ausdauer', long: true });
   }
   return steps;
 }
@@ -1244,21 +1273,49 @@ function renderRunner() {
       <button class="btn" data-act="runNext" aria-label="Überspringen">⏭</button>
     </div>`;
 }
-const startBtn = (wk, di, wo) => wo.type === 'ruhe' ? '' :
+// Zusätzliche Aktivitäten (nicht geplant, z. B. spontanes Beachvolleyball) – persönlich
+const actsOfWeek = wk => (S.acts || []).filter(a => weekKey(parse(a.d)) === wk);
+const actKcal = (a, w) => Math.round(WORKOUTS[a.type] ? WORKOUTS[a.type].met * w * a.min / 60 : 0);
+function actsCard(wk) {
+  const list = actsOfWeek(wk).sort((a, b) => a.d.localeCompare(b.d)), w = currentWeight();
+  const types = Object.entries(WORKOUTS).filter(([k]) => k !== 'ruhe');
+  const def = parse(wk) <= today() && today() <= addDays(parse(wk), 6) ? iso(today()) : wk;
+  return `<div class="card actcard"><h2>📝 Zusätzlich gemacht</h2>
+    <p class="small muted">Spontanes Training, Volleyball, Schwimmen, Radtour … eintragen – zählt bei Bewegung, Kalorien und Erfolgen mit.</p>
+    ${list.map(a => `<div class="actrow"><span class="aic">${WORKOUTS[a.type] ? WORKOUTS[a.type].icon : '🏅'}</span>
+      <span class="atx"><b>${WORKOUTS[a.type] ? WORKOUTS[a.type].n : a.type}</b><span class="small muted">${DAYS_LONG[wd(parse(a.d))]} ${dm(parse(a.d))} · ${a.min} Min. · ≈ ${num(actKcal(a, w))} kcal</span></span>
+      <button class="btn icon danger" data-act="actDel" data-id="${a.id}" aria-label="Löschen">✕</button></div>`).join('')}
+    <form id="actForm" class="actform">
+      <select name="type">${types.map(([k, v]) => `<option value="${k}" ${k === 'volleyball' ? 'selected' : ''}>${v.icon} ${v.n}</option>`).join('')}</select>
+      <input type="date" name="d" value="${def}" max="${iso(today())}">
+      <span class="row" style="gap:6px"><input type="number" name="min" min="5" max="300" step="5" value="60" inputmode="numeric" style="width:80px"> Min.</span>
+      <button class="btn primary">＋ Eintragen</button>
+    </form></div>`;
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'actForm') return;
+  e.preventDefault();
+  const fd = new FormData(e.target), type = String(fd.get('type')), min = Math.max(5, Math.min(300, +fd.get('min') || 0)), d = String(fd.get('d') || iso(today()));
+  if (!WORKOUTS[type] || d > iso(today())) return;
+  S.acts = (S.acts || []).concat({ id: 'a' + Date.now().toString(36), d, type, min });
+  save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+  toast(`${WORKOUTS[type].icon} ${WORKOUTS[type].n} eingetragen – stark!`);
+});
+const startBtn = (wk, di, wo) => wo.type === 'ruhe' || WORKOUTS[wo.type].sport ? '' :
   `<button class="btn primary" data-act="runStart" data-wk="${wk}" data-d="${di}">▶ ${wo.done ? 'Nochmal trainieren' : 'Training starten'}</button>`;
 
 function vTraining() {
   const wos = ensureWo(week), w = currentWeight(), ti = week === weekKey(new Date()) ? todayIdx() : -1;
-  const active = wos.filter(x => x.type !== 'ruhe');
-  const mins = active.reduce((a, x) => a + Number(x.min), 0);
-  const kcal = active.reduce((a, x) => a + woKcal(x, w), 0);
-  const done = active.filter(x => x.done).length;
+  const active = wos.filter(x => x.type !== 'ruhe'), acts = actsOfWeek(week);
+  const mins = active.reduce((a, x) => a + Number(x.min), 0) + acts.reduce((a, x) => a + x.min, 0);
+  const kcal = active.reduce((a, x) => a + woKcal(x, w), 0) + acts.reduce((a, x) => a + actKcal(x, w), 0);
+  const done = active.filter(x => x.done).length + acts.length;
   const opts = sel => Object.entries(WORKOUTS).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.icon} ${v.n}</option>`).join('');
   return `<h1>💪 Trainingsplan</h1>
   ${weekNav()}
   <div class="card">
     <div class="stats">
-      ${stat(`${done}/${active.length}`, 'Einheiten erledigt')}
+      ${stat(`${done}/${active.length + acts.length}`, 'Einheiten erledigt')}
       ${stat(num(mins) + ' Min.', 'Geplante Bewegung')}
       ${stat('≈ ' + num(kcal) + ' kcal', 'Zusätzlicher Verbrauch')}
       ${stat('Woche ' + (weekIndex(week) + 1), 'seit Start')}
@@ -1283,7 +1340,8 @@ function vTraining() {
       ${wo.type !== 'ruhe' ? `<div style="margin-top:8px">${startBtn(week, di, wo)}</div>` : ''}
       ${wo.type === 'kraft' ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week)}</details>` : ''}
     </div>`;
-  }).join('')}`;
+  }).join('')}
+  ${actsCard(week)}`;
 }
 
 function chart() {
@@ -1376,6 +1434,7 @@ function vFortschritt() {
   }
   let woDone = 0;
   for (const k in S.workouts) woDone += S.workouts[k].filter(x => x.done && x.type !== 'ruhe').length;
+  woDone += (S.acts || []).length;
   const ach = achievements(start, cur, pts, woDone);
   const earned = ach.filter(a => a.done), next = ach.filter(a => !a.done).sort((a, b) => b.prog - a.prog).slice(0, 3);
   // Fortschrittsring
@@ -1454,7 +1513,7 @@ const PSECS = [
   ['data', '💾', 'Daten & Backup', () => 'Backup speichern / laden'],
 ];
 function profileHead(mode) {
-  if (mode === 'all') return '<h1>⚙️ Willkommen bei FitPlan!</h1>';
+  if (mode === 'all') return '<h1>🐆 Willkommen bei Leo!</h1><p class="tagline">werde geschmeidig wie ein Leopard</p>';
   if (mode === 'menu') return `<h1>⚙️ Einstellungen</h1>`;
   const s = PSECS.find(x => x[0] === mode) || PSECS[0];
   return `<button class="btn back" data-act="psecBack">‹ Einstellungen</button><h1>${s[1]} ${s[2]}</h1>`;
@@ -1529,8 +1588,15 @@ function vProfil() {
       ${chips('td', p.trainDays.map(Number))}
       <div class="form-grid" style="margin-top:12px">
         <label class="f">Fitness-Level ${sel('level', [['ein', 'Einsteiger / lange nichts gemacht'], ['fort', 'Etwas Erfahrung / regelmäßig aktiv']], p.level)}</label>
-        <label class="f">Lieblings-Ausdauersport ${sel('cardio', [['gehen', '🚶 Zügiges Gehen'], ['rad', '🚴 Radfahren / Ergometer'], ['schwimmen', '🏊 Schwimmen']], p.cardio)}</label>
+        <label class="f">Lieblings-Ausdauersport ${sel('cardio', [['gehen', '🚶 Zügiges Gehen'], ['rad', '🚴 Radfahren / Ergometer'], ['schwimmen', '🏊 Schwimmen'], ['cardio', '🏃 Laufen / Crosstrainer']], p.cardio)}</label>
+        <label class="f">HIIT 1× pro Woche ${sel('hiit', [['0', 'Nein'], ['1', 'Ja – kurz & intensiv 🔥']], p.hiit ? '1' : '0')}</label>
+        <label class="f">Pilates 1× pro Woche ${sel('pil', [['0', 'Nein'], ['1', 'Ja – Rumpf & Haltung 🤸']], p.pilates ? '1' : '0')}</label>
       </div>
+      <h3 style="margin-top:14px">🏐 Feste Sporttermine</h3>
+      <p class="small muted">Zählen als Trainingstage – Kraft & Ausdauer werden auf die übrigen Tage verteilt.</p>
+      <p class="small" style="margin:6px 0 4px">Hallenvolleyball (Training):</p>${chips('vb', (p.vbDays || []).map(Number))}
+      <p class="small" style="margin:10px 0 4px">Beachvolleyball:</p>${chips('bv', (p.beachDays || []).map(Number))}
+      <div class="form-grid" style="margin-top:10px"><label class="f">Saison ${sel('season', [['1', 'Automatisch: Beach Mai–Sep, Halle Okt–Apr'], ['0', 'Ganzjährig wie eingetragen']], p.season === false ? '0' : '1')}</label></div>
       ${saveBtn}
     </div>
     <div class="row${S.profile ? ' hid' : ''}"><button class="btn primary">Los geht’s – Pläne erstellen</button></div>
@@ -1645,11 +1711,11 @@ const pageColor = () => (TABS.find(t => t[0] === tab) || DRAWER.find(d => d[0] =
 function drawerHtml() {
   const p = S.profile, F = window.FPSync;
   return `<div class="dpanel" role="dialog" aria-label="Menü">
-    <div class="dhead"><span class="pav">${p ? (p.name || '🙂').slice(0, 1).toUpperCase() : '🙂'}</span><div><b>${p ? p.name || 'Mein Profil' : 'FitPlan'}</b>
+    <div class="dhead"><span class="pav">${p ? (p.name || '🙂').slice(0, 1).toUpperCase() : '🙂'}</span><div><b>${p ? p.name || 'Mein Profil' : 'Leo'}</b>
       <div class="small muted">${F && F.code ? '👥 Haushalt verbunden' : 'kein Haushalt verbunden'}</div></div></div>
     <div class="dsec">Mehr Bereiche</div>
     ${DRAWER.filter(d => d[4]()).map(([k, i, n, c]) => `<button class="ditem ${tab === k ? 'on' : ''}" data-tab="${k}" style="--c:${c}"><span class="dic">${i}</span>${n}</button>`).join('')}
-    <div class="dfoot"><button class="ditem" data-act="gosettings" style="--c:#66736d"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
+    <div class="dfoot"><div class="dtag">🐆 Leo · werde geschmeidig wie ein Leopard</div><button class="ditem" data-act="gosettings" style="--c:#66736d"><span class="dic">⚙️</span>Einstellungen</button></div></div>`;
 }
 function openDrawer(open) {
   const d = $('#drawer'); if (open) d.innerHTML = drawerHtml();
@@ -1672,7 +1738,7 @@ function render() {
   if (!VIEWS[tab]) tab = 'heute';
   $('#nav').innerHTML = TABS.map(([id, n, i, c]) =>
     `<button class="${tab === id ? 'on' : ''}" data-tab="${id}" style="--c:${c}" ${!S.profile ? 'disabled' : ''}><span>${i}</span>${n}</button>`).join('');
-  $('#apptitle').textContent = S.profile ? PAGE_TITLES[tab] || '🥗 FitPlan' : '🥗 FitPlan';
+  $('#apptitle').textContent = S.profile ? PAGE_TITLES[tab] || '🐆 Leo' : '🐆 Leo';
   document.body.style.setProperty('--pc', pageColor());
   document.body.classList.toggle('nosetup', !S.profile);
   $('#view').innerHTML = VIEWS[tab]();
@@ -1886,9 +1952,9 @@ document.addEventListener('click', async e => {
       window.FPSync.leave(); render(); return;
     case 'syncInvite': {
       const link = window.FPSync.link();
-      const text = `Mach mit bei unserem FitPlan-Haushalt (Ernährungsplan & Einkaufsliste): ${link}\n\niPhone: Link in Safari öffnen → Teilen → „Zum Home-Bildschirm“, dann in der installierten App unter ⚙️ Profil → „Mit Code beitreten“ diesen Code eingeben: ${window.FPSync.code}`;
+      const text = `Mach mit bei unserem Leo-Haushalt (Ernährungsplan & Einkaufsliste): ${link}\n\niPhone: Link in Safari öffnen → Teilen → „Zum Home-Bildschirm“, dann in der installierten App unter ⚙️ Profil → „Mit Code beitreten“ diesen Code eingeben: ${window.FPSync.code}`;
       try {
-        if (navigator.share) await navigator.share({ title: 'FitPlan-Haushalt', text });
+        if (navigator.share) await navigator.share({ title: 'Leo-Haushalt', text });
         else { await navigator.clipboard.writeText(link); toast('📋 Einladungslink kopiert.'); }
       } catch (err) { if (err && err.name !== 'AbortError') prompt('Einladungslink kopieren:', link); }
       return;
@@ -1915,6 +1981,7 @@ document.addEventListener('click', async e => {
     case 'catDefault': S.catOrder = null; save(); break;
     case 'shopReset': if (!confirm('Alle Häkchen dieses Einkaufs entfernen?')) return; S.bought[period] = {}; save(); break;
     case 'xadd': openAddItem(); return;
+    case 'actDel': if (!confirm('Aktivität löschen?')) return; S.acts = (S.acts || []).filter(a => a.id !== t.dataset.id); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } return;
     case 'xtoggle': { const x = (S.shopExtra || []).find(i => i.id === t.dataset.id); if (!x) return; if (t.tagName === 'INPUT') x.done = t.checked; else x.done = !x.done; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
     case 'xdel': S.shopExtra = (S.shopExtra || []).filter(i => i.id !== t.dataset.id); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } return;
     case 'xclear': S.shopExtra = (S.shopExtra || []).filter(i => !i.done); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } toast('🧹 Erledigte Artikel entfernt.'); return;
@@ -2001,7 +2068,7 @@ document.addEventListener('change', e => {
         if (!d || typeof d !== 'object' || !('profile' in d)) throw new Error();
         delete d.shop;
         S = Object.assign(blank(), d); save(); tab = S.profile ? 'heute' : 'profil'; render(); toast('✅ Backup geladen.');
-      } catch { alert('Die Datei ist kein gültiges FitPlan-Backup.'); }
+      } catch { alert('Die Datei ist kein gültiges Leo-Backup.'); }
     };
     fr.readAsText(t.files[0]);
   }
@@ -2061,6 +2128,7 @@ document.addEventListener('submit', e => {
       mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
       breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', kids: fd.get('kids') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
+      hiit: fd.get('hiit') === '1', pilates: fd.get('pil') === '1', vbDays: fd.getAll('vb').map(Number), beachDays: fd.getAll('bv').map(Number), season: fd.get('season') !== '0',
     };
     if (!p.shopDays.length) p.shopDays = [5];
     if (p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
@@ -2075,7 +2143,7 @@ document.addEventListener('submit', e => {
     const hhChanged = k => S.hh ? JSON.stringify(S.hh[k]) !== JSON.stringify(p[k]) : changed(k);
     if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'kids', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     S.hh = pickHH(p);
-    if (changed('trainDays') || changed('level') || changed('cardio')) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
+    if (['trainDays', 'level', 'cardio', 'hiit', 'pilates', 'vbDays', 'beachDays', 'season'].some(changed)) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();
     tab = old ? 'profil' : 'heute';
     const stay = old && e.submitter && e.submitter.dataset.stay, y = window.scrollY;

@@ -351,6 +351,16 @@ const WORKOUTS = {
                desc: 'Das Wasser trägt dein Gewicht – schont Knie und Rücken. Ruhiges, gleichmäßiges Tempo.' },
   kraft:     { n: 'Ganzkörper-Kraft (zu Hause)', icon: '💪', met: 4.5, min: [25, 35],
                desc: 'Muskeln erhalten beim Abnehmen und den Grundumsatz stabilisieren. Saubere Technik vor Tempo, 60–90 Sek. Pause zwischen den Sätzen.' },
+  cardio:    { n: 'Cardio (Crosstrainer, Laufband, Joggen)', icon: '🏃', met: 7.0, min: [25, 35],
+               desc: 'Gleichmäßiges Ausdauertraining in mittlerer Intensität (Puls ca. 60–75 % vom Maximum). Crosstrainer schont die Gelenke am meisten.' },
+  hiit:      { n: 'HIIT (kurz & intensiv)', icon: '🔥', met: 8.0, min: [15, 20],
+               desc: 'Abwechselnd 30–40 Sek. kräftig und 20–30 Sek. Pause. Kurz, aber wirkungsvoll – gelenkschonende Varianten ohne Springen möglich. Nicht an zwei Tagen hintereinander.' },
+  pilates:   { n: 'Pilates / Core',         icon: '🤸', met: 3.0, min: [20, 30],
+               desc: 'Ruhige, kontrollierte Übungen für Rumpf, Rücken und Haltung. Langsam ausführen, bewusst atmen, Bauchnabel sanft nach innen ziehen.' },
+  volleyball:{ n: 'Hallenvolleyball (Training)', icon: '🏐', met: 6.0, min: [90, 90], sport: true,
+               desc: 'Vereins- oder Hobbytraining in der Halle. Vorher gut aufwärmen (Schultern, Knie, Sprunggelenke), viel trinken.' },
+  beach:     { n: 'Beachvolleyball',        icon: '🏖️', met: 8.0, min: [90, 90], sport: true,
+               desc: 'Laufen und Springen im Sand ist besonders anstrengend – an Sonnenschutz und ausreichend Wasser denken.' },
   mobil:     { n: 'Mobilität & Dehnen',     icon: '🧘', met: 2.5, min: [15, 20],
                desc: 'Lockere Mobilisation für Hüfte, Schultern und Rücken. Ideal an Ruhetagen.' },
   ruhe:      { n: 'Ruhetag',                icon: '😌', met: 0,   min: [0, 0],
@@ -376,6 +386,25 @@ const EXERCISES = [
     { a: ['birddog', 'birddog'], cues: ['Hände unter den Schultern, Knie unter der Hüfte', 'Gegenüberliegenden Arm und Bein lang strecken', 'Rücken bleibt flach wie ein Tisch'], q: 'Bird Dog Übung' }],
 ];
 
+// HIIT-Übungen (gelenkschonend, ohne Springen) [Name, Animation, Tipps]
+const HIIT_EX = [
+  ['Kniehebelauf auf der Stelle', 'march', ['Knie zügig bis Hüfthöhe', 'Arme aktiv mitnehmen']],
+  ['Schnelle Kniebeugen', 'squat', ['Po nach hinten, Brust aufrecht', 'Tempo hoch, Technik sauber']],
+  ['Liegestütz (Wand oder Knie)', 'pushWall', ['Körper gerade wie ein Brett', 'Kräftig wegdrücken']],
+  ['Ausfallschritte im Wechsel', 'lunge', ['Großer Schritt, Knie über dem Fuß', 'Oberkörper aufrecht']],
+  ['Hampelmann ohne Sprung (seitlich tippen)', 'arms', ['Arme über den Kopf, Fuß seitlich tippen', 'Locker und schnell']],
+  ['Unterarmstütz (Knie oder Zehen)', 'plankKnee', ['Bauch fest, Po nicht zu hoch', 'Ruhig weiteratmen']],
+];
+// Pilates-Übungen [Name, Sekunden, Animation, Tipps]
+const PILATES_EX = [
+  ['Atmung & Becken-Kippen in Rückenlage', 60, 'bridge', ['Einatmen in die Flanken', 'Ausatmen: Bauchnabel sanft Richtung Wirbelsäule']],
+  ['Schulterbrücke langsam Wirbel für Wirbel', 60, 'bridge', ['Becken langsam hochrollen', 'Oben kurz halten, langsam abrollen']],
+  ['Bird-Dog (Vierfüßlerstand)', 60, 'birddog', ['Arm und gegenüberliegendes Bein lang', 'Rücken bleibt ruhig wie ein Tisch']],
+  ['Unterarmstütz auf den Knien', 40, 'plankKnee', ['Bauch und Po fest', 'Kein Hohlkreuz']],
+  ['Seitlicher Beinlift (Seitenlage)', 60, 'lunge', ['Oberes Bein langsam heben und senken', 'Hüften übereinander']],
+  ['Hundred (Knie angewinkelt)', 45, 'plankKnee', ['Kopf leicht anheben, Arme pumpen', '5 Takte ein-, 5 Takte ausatmen']],
+  ['Katze-Kuh & Dehnen', 60, 'arms', ['Rücken rund und lang im Atemrhythmus', 'Zum Schluss locker ausschütteln']],
+];
 // Aufwärmen & Abschluss beim geführten Krafttraining [Name, Sekunden, Animation, Tipp]
 const WARMUP = [
   ['Marschieren auf der Stelle', 150, 'march', 'Knie locker anheben, Arme mitschwingen'],

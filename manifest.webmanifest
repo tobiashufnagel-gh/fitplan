@@ -1,7 +1,7 @@
 {
-  "name": "FitPlan – Ernährung & Training",
-  "short_name": "FitPlan",
-  "description": "Ernährungsplan, Einkaufsliste und Trainingsplan zum Abnehmen",
+  "name": "Leo – werde geschmeidig wie ein Leopard",
+  "short_name": "Leo",
+  "description": "Ernährungsplan, Einkaufsliste, Training und Gesundheit für die ganze Familie",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

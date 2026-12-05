@@ -1,4 +1,4 @@
-// FitPlan – Gesundheitsdaten (persönlich, nur auf diesem Gerät; werden NICHT mit dem Haushalt geteilt):
+// Leo – Gesundheitsdaten (persönlich, nur auf diesem Gerät; werden NICHT mit dem Haushalt geteilt):
 // Bauchumfang, Schlaf, Schritte, Stimmung, Alkohol, Blutdruck & Puls, Blutwerte, Vorher-Nachher-Fotos.
 // Täglich bei „Heute“ eintragen, Auswertung im Verlauf. Wird vor app.js geladen.
 
