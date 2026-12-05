@@ -19,7 +19,7 @@ const ACTIVITY = [
 const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfohlen'], [0.75, '0,75 kg/Woche – ambitioniert']];
 
 /* ---------- Speicher ---------- */
-const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null, kid: {} });
+const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null, kid: {}, shopExtra: [] });
 // Diese Einstellungen gelten für den ganzen Haushalt (werden geteilt); alles andere im Profil ist persönlich
 const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays'];
 // Haushalts-Einstellung ändern: im eigenen Profil und im geteilten Teil
@@ -40,6 +40,8 @@ function catOrder() {
   return o.concat(Object.keys(CAT).filter(k => !o.includes(k)));
 }
 let sortMode = false;
+let cartOpen = null; // Bereich „Im Wagen“ auf-/zugeklappt (merkt sich die Wahl)
+document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('cartcard')) cartOpen = e.target.open; }, true);
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
@@ -886,18 +888,31 @@ function vEinkauf() {
   if (!period) period = upcomingPeriod();
   const s = parse(period), e = periodEnd(s), st = shopStatus(period);
   const byState = x => ({ more: 0, open: 1, done: 2 })[x.state];
-  const groups = catOrder().map((cat, ci) => {
-    const items = st.items.filter(x => ING[x.k].cat === cat).sort((a, b) => byState(a) - byState(b) || ING[a.k].n.localeCompare(ING[b.k].n));
-    if (!items.length) return '';
-    return `<div class="card"><h2><span class="catno">${ci + 1}</span> ${CAT[cat]}</h2>${items.map(x => {
-      const amount = x.state === 'more' ? x.missing : x.need;
-      return `<label class="shop-item ${x.state}">
+  const itemRow = x => {
+    const amount = x.state === 'more' ? x.missing : x.need;
+    return `<label class="shop-item ${x.state}">
         <input type="checkbox" class="check" data-act="shop" data-k="${x.k}" ${x.state === 'done' ? 'checked' : ''}>
         <span class="n">${ING[x.k].n}${x.state === 'more' ? ` <span class="tag warn">nachkaufen</span>` : ''}</span>
         <span class="amt">${x.state === 'more' ? '+' : ''}${fmtAmount(x.k, amount)}${ING[x.k].pc ? `<br><span class="small">${fmtPieces(x.k, amount)}</span>` : ''}</span>
       </label>`;
-    }).join('')}</div>`;
+  };
+  // Oben nur Offenes (nach Supermarkt-Reihenfolge); Abgehaktes wandert unten in „Im Wagen / erledigt“
+  const groups = catOrder().map((cat, ci) => {
+    const items = st.items.filter(x => ING[x.k].cat === cat && x.state !== 'done').sort((a, b) => byState(a) - byState(b) || ING[a.k].n.localeCompare(ING[b.k].n));
+    if (!items.length) return '';
+    return `<div class="card"><h2><span class="catno">${ci + 1}</span> ${CAT[cat]}</h2>${items.map(itemRow).join('')}</div>`;
   }).join('');
+  const doneItems = st.items.filter(x => x.state === 'done').sort((a, b) => ING[a.k].n.localeCompare(ING[b.k].n));
+  const doneExtra = (S.shopExtra || []).filter(x => x.done);
+  const allOpenDone = !st.items.some(x => x.state !== 'done') && !(S.shopExtra || []).some(x => !x.done) && (doneItems.length || doneExtra.length);
+  const cartIsOpen = cartOpen != null ? cartOpen : (allOpenDone || doneItems.length + doneExtra.length <= 8);
+  const cartCard = doneItems.length || doneExtra.length ? `<details class="card cartcard" ${cartIsOpen ? 'open' : ''}>
+      <summary><b>🧺 Im Wagen / erledigt</b> <span class="muted">(${doneItems.length + doneExtra.length})</span></summary>
+      <p class="small muted" style="margin:6px 0">Versehentlich abgehakt oder doch noch nötig? Antippen holt den Artikel zurück auf die Liste.</p>
+      ${doneItems.map(itemRow).join('')}
+      ${doneExtra.map(x => `<label class="shop-item done"><input type="checkbox" class="check" data-act="xtoggle" data-id="${x.id}" checked><span class="n">${x.n} <span class="small muted">· eigener Artikel</span></span><span class="amt">${x.a || ''}</span></label>`).join('')}
+      ${doneExtra.length ? `<div class="row" style="margin-top:8px"><button class="btn" data-act="xclear">🧹 Erledigte eigene Artikel entfernen</button></div>` : ''}
+    </details>` : '';
   const total = st.items.length, done = st.items.filter(x => x.state === 'done').length, more = st.items.filter(x => x.state === 'more').length;
   const run = runningPeriod(), runSt = period !== run ? shopStatus(run) : null;
   const runMissing = runSt && runSt.started ? runSt.items.filter(x => x.state !== 'done').length : 0;
@@ -923,7 +938,10 @@ function vEinkauf() {
     <p class="small muted" style="margin-bottom:0">Mengen für ${Math.round((e - s) / 864e5) + 1} Tage bis zum nächsten Einkauf${persons() > 1 ? ` für <b>${persons()} Personen</b>` : ''}, passend zu deinen Portionen. Tauschst du ein Gericht, nachdem du schon eingekauft hast, erscheint hier nur noch, was <b>zusätzlich</b> fehlt. Basics wie Salz, Pfeffer, Gewürze, Zitrone, Knoblauch, Essig und Sojasauce sind nicht aufgeführt.</p>
   </div>
   ${sortMode ? sortPanel() : ''}
-  <div class="shoplist">${groups}</div>
+  ${extraCard()}
+  <div class="shoplist">${groups || (st.items.length ? '<div class="card info">🎉 Alles aus dem Plan ist im Wagen!</div>' : '')}</div>
+  ${cartCard}
+  <button class="fab no-print" data-act="xadd" aria-label="Eigenen Artikel hinzufügen">＋</button>
   ${st.leftovers.length ? `<div class="card info">♻️ <b>Schon gekauft, aber nicht mehr im Plan:</b> ${st.leftovers.map(k => ING[k].n).join(', ')}. Tipp: Wähle ein Gericht, das diese Zutaten nutzt.</div>` : ''}`;
 }
 
@@ -958,8 +976,49 @@ function shareText() {
       txt += `☐ ${ING[x.k].n}: ${fmtAmount(x.k, a)}${ING[x.k].pc ? ` (${fmtPieces(x.k, a)})` : ''}\n`;
     }
   }
-  return open.length ? txt : txt + '\nAlles erledigt ✅';
+  const ex = (S.shopExtra || []).filter(x => !x.done);
+  if (ex.length) { txt += `\n✍️ Eigene Artikel\n`; for (const x of ex) txt += `☐ ${x.n}${x.a ? ': ' + x.a : ''}\n`; }
+  return open.length || ex.length ? txt : txt + '\nAlles erledigt ✅';
 }
+
+/* ---------- Eigene Artikel auf der Einkaufsliste (im Haushalt geteilt) ---------- */
+const X_CATS = [['', 'Ohne Kategorie'], ...Object.entries(CAT), ['haushalt', '🧴 Drogerie & Haushalt']];
+const xEsc = s => String(s || '').replace(/[<>"&]/g, '').trim();
+function extraCard() {
+  const sorted = (S.shopExtra || []).filter(x => !x.done).sort((a, b) => a.n.localeCompare(b.n, 'de'));
+  if (!sorted.length) return '';
+  return `<div class="card xcard"><h2 style="margin:0">✍️ Eigene Artikel</h2>
+    ${sorted.map(x => `<div class="shop-item xitem ${x.done ? 'done' : ''}">
+      <input type="checkbox" class="check" data-act="xtoggle" data-id="${x.id}" ${x.done ? 'checked' : ''} aria-label="${x.n} erledigt">
+      <span class="n" data-act="xtoggle" data-id="${x.id}">${x.n}${x.c ? ` <span class="small muted">· ${(X_CATS.find(c => c[0] === x.c) || [, ''])[1]}</span>` : ''}</span>
+      <span class="amt">${x.a || ''}</span>
+      <button class="btn icon danger" data-act="xdel" data-id="${x.id}" aria-label="Löschen">✕</button></div>`).join('')}
+  </div>`;
+}
+function openAddItem() {
+  const sugg = [...new Set(Object.values(ING).map(i => i.n).concat(['Toilettenpapier', 'Spülmittel', 'Küchenrolle', 'Zahnpasta', 'Duschgel', 'Waschmittel', 'Müllbeutel', 'Kaffee', 'Mineralwasser', 'Brot', 'Butter', 'Eier']))].sort((a, b) => a.localeCompare(b, 'de'));
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">✍️ Artikel hinzufügen</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <form id="xform" class="form-grid" style="margin-top:12px">
+      <label class="f">Was?<input name="n" list="xsugg" required maxlength="40" placeholder="z. B. Spülmittel" autocomplete="off"></label>
+      <label class="f">Menge (optional)<input name="a" maxlength="20" placeholder="z. B. 2 Stück, 1 kg"></label>
+      <label class="f">Kategorie<select name="c">${X_CATS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+      <datalist id="xsugg">${sugg.map(s => `<option value="${s.replace(/"/g, '')}">`).join('')}</datalist>
+      <div class="row" style="align-self:end"><button class="btn primary">＋ Hinzufügen</button></div>
+    </form>
+    <p class="small muted" style="margin-bottom:0">Eigene Artikel sieht der ganze Haushalt. Nach dem Hinzufügen bleibt das Fenster offen – so kannst du mehrere nacheinander eintragen.</p></div>`;
+  $('#modal').classList.remove('hidden'); document.body.classList.add('noscroll');
+  setTimeout(() => { const i = document.querySelector('#xform [name=n]'); if (i) i.focus(); }, 50);
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'xform') return;
+  e.preventDefault();
+  const fd = new FormData(e.target), n = xEsc(fd.get('n')).slice(0, 40);
+  if (!n) return;
+  S.shopExtra = (S.shopExtra || []).concat({ id: 'x' + Date.now().toString(36), n, a: xEsc(fd.get('a')).slice(0, 20), c: String(fd.get('c') || ''), done: false });
+  save(); render(); toast(`🛒 „${n}“ hinzugefügt.`);
+  const f = e.target; f.n.value = ''; f.a.value = ''; f.n.focus();
+});
 
 function exerciseTable(wk) {
   const lv = S.profile.level === 'fort' ? 1 : 0, sets = kraftSets(wk);
@@ -1855,6 +1914,10 @@ document.addEventListener('click', async e => {
     }
     case 'catDefault': S.catOrder = null; save(); break;
     case 'shopReset': if (!confirm('Alle Häkchen dieses Einkaufs entfernen?')) return; S.bought[period] = {}; save(); break;
+    case 'xadd': openAddItem(); return;
+    case 'xtoggle': { const x = (S.shopExtra || []).find(i => i.id === t.dataset.id); if (!x) return; if (t.tagName === 'INPUT') x.done = t.checked; else x.done = !x.done; save(); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+    case 'xdel': S.shopExtra = (S.shopExtra || []).filter(i => i.id !== t.dataset.id); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } return;
+    case 'xclear': S.shopExtra = (S.shopExtra || []).filter(i => !i.done); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } toast('🧹 Erledigte Artikel entfernt.'); return;
     case 'share': {
       const text = shareText();
       try {

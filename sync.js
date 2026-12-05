@@ -5,7 +5,7 @@
 //              .../bought/<Einkauf>/<Zutat> = Gramm (einzeln, damit gleichzeitiges Abhaken nichts überschreibt)
 //              .../members/<Geräte-ID> = JSON-Text {n: Name, t: Kalorienziel} – für die Portionen aller
 const SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
-const PARTS = ['hh', 'fav', 'ban', 'feasts', 'catOrder', 'packs', 'myRecipes', 'kid'];
+const PARTS = ['hh', 'fav', 'ban', 'feasts', 'catOrder', 'packs', 'myRecipes', 'kid', 'shopExtra'];
 const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays'];
 const KEY = 'fitplan_household';
 let MID = localStorage.getItem('fitplan_member');

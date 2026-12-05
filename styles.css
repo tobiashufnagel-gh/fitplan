@@ -665,3 +665,17 @@ body.nosetup .appbar .abtn { visibility: hidden; }
 .rstar.on { color: #f5b301; }
 .rstar:active { transform: scale(1.2); }
 .chipbtn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+/* ============ Eigene Einkaufsartikel & ＋-Knopf ============ */
+.fab { position: fixed; right: 18px; bottom: 24px; z-index: 30; width: 62px; height: 62px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--pc, #2f6fb0); color: #fff; font-size: 34px; line-height: 1; box-shadow: 0 6px 18px rgba(0,0,0,.22); display: flex; align-items: center; justify-content: center; transition: transform .15s; }
+.fab:active { transform: scale(.92); }
+@media (max-width: 760px) { .fab { bottom: calc(86px + env(safe-area-inset-bottom)); } }
+.xcard { border-left: 5px solid var(--pc, #2f6fb0); border-radius: 0 var(--radius) var(--radius) 0; }
+.xitem .n { cursor: pointer; flex: 1; }
+.xitem .btn.icon { min-width: 34px; min-height: 34px; padding: 0; }
+.xitem.done .n { text-decoration: line-through; color: var(--muted); }
+main { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+.cartcard { background: #f6f8f7; }
+.cartcard summary { color: var(--text); font-size: 16px; padding: 2px 0; }
+.cartcard .shop-item .n { text-decoration: line-through; color: var(--muted); }
