@@ -100,7 +100,7 @@ function myDevicesCard() {
   const F = window.FPSync; if (!F || !F.personal || F.status === 'unconfigured') return '';
   const P = F.personal;
   if (P.code) return `<div class="card"><h2>📱 Meine Geräte <span class="small muted">${P.status === 'live' ? '🟢 verbunden' : '⏳ verbinde …'}</span></h2>
-    <p class="small">Körperdaten, Gewicht, Training, Supplements, Gesundheit und Zyklus sind auf all <b>deinen</b> Geräten gleich (Fotos bleiben auf dem Handy). Andere im Haushalt sehen davon nichts.</p>
+    <p class="small">Körperdaten, Gewicht, Training, Supplements, Gesundheit und Zyklus sind auf all <b>deinen</b> Geräten gleich (Fotos bleiben auf dem Handy). Andere im Haushalt sehen davon nichts. Neue eigene Geräte treten automatisch auch deinem Haushalt bei.</p>
     <p class="small">Dein persönlicher Code: <b class="code">${P.code}</b> – auf deinem anderen Gerät unten bei „Meine Geräte“ eingeben.</p>
     <button class="btn danger" data-act="meLeave">Dieses Gerät trennen</button></div>`;
   return `<div class="card"><h2>📱 Meine Geräte</h2>
@@ -1793,7 +1793,7 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'meForm') {
     const code = String(fd.get('code')).trim().toLowerCase();
     if (!/^[a-z0-9]{12,}$/.test(code)) { alert('Das sieht nicht nach einem gültigen Code aus.'); return; }
-    if (!confirm('Mit deinem anderen Gerät verbinden?\n\nKörperdaten, Gewicht, Training, Supplements, Gesundheit und Zyklus werden von dort übernommen.')) return;
+    if (!confirm('Mit deinem anderen Gerät verbinden?\n\nKörperdaten, Gewicht, Training, Supplements, Gesundheit und Zyklus werden von dort übernommen – und dieses Gerät tritt automatisch deinem Haushalt bei (Essensplan & Einkaufsliste).')) return;
     window.FPSync.meJoin(code); toast('📱 Verbunden – deine Daten werden geladen …'); setTimeout(render, 1500);
     return;
   }

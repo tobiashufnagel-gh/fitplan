@@ -79,6 +79,8 @@ async function pushMe() {
   if (!state.db || !personal.pid || personal.status !== 'live') return;
   const cur = splitMe(window.FP.getState()), upd = {};
   for (const k of ME_PARTS) if (cur[k] !== personal.last[k] && cur[k] !== 'null') upd[k] = cur[k];
+  // Haushalts-Code mitgeben, damit die eigenen anderen Geräte automatisch demselben Haushalt beitreten
+  if (state.hid && state.hid !== personal.lastHid) { upd.hid = state.hid; personal.lastHid = state.hid; }
   if (!Object.keys(upd).length) return;
   personal.last = cur;
   try { await state.api.update(pref(), upd); } catch (e) { /* nächster Versuch beim nächsten Speichern */ }
@@ -102,7 +104,10 @@ function connectMe() {
     personal.last = splitMe(next);
     for (const k of ME_PARTS) if (!(k in v)) delete personal.last[k]; // was online noch fehlt, wird gleich hochgeladen
     personal.status = 'live';
+    personal.lastHid = typeof v.hid === 'string' ? v.hid : personal.lastHid;
     if (any) window.FP.setState(next); else window.FP.onSyncStatus();
+    // Noch in keinem Haushalt? Dann dem Haushalt des anderen eigenen Geräts beitreten (Essensplan & Einkauf)
+    if (typeof v.hid === 'string' && /^[a-z0-9]{12,}$/.test(v.hid) && !state.hid) setTimeout(() => window.FPSync.join(v.hid), 0);
     pushMe(); // neuer Code: eigenen Stand hochladen
   }, () => { personal.status = 'error'; window.FP && window.FP.onSyncStatus(); });
 }
@@ -135,6 +140,7 @@ function connect() {
     for (const k of PARTS) if (!(k in parts)) delete state.last.parts[k];
     setStatus('live');
     window.FP.setState(next);
+    pushMe(); // Haushalts-Code für die eigenen anderen Geräte hinterlegen
     push(); // eigenen Eintrag (Name + Kalorienziel) und fehlende Teile hochladen
   }, e => setStatus('error', e.message));
 }
