@@ -25,6 +25,17 @@ function suggestActivity(p = S.profile) {
 }
 const GOALS = [['ab', '⬇️ Abnehmen'], ['halten', '⚖️ Gewicht halten'], ['aufbau', '💪 Muskelaufbau']];
 const goalMode = (p = S.profile) => (p && p.ziel) || 'ab';
+// Eiweißreich planen: Haushalts-Schalter oder persönliche Mindestmenge
+const protHigh = () => !!(S.profile && (S.profile.prot === 'hoch' || S.profile.protMin || goalMode() === 'aufbau'));
+// Tipp auf „Heute“, wenn die geplanten Mahlzeiten das Eiweißziel nicht erreichen
+function proteinTip(t, c) {
+  if (!S.profile) return '';
+  const dn = dayNutrition(t, c.target), gap = Math.round(c.protein - dn.p);
+  if (gap < 12) return '';
+  const ideas = [['Skyr / Magerquark (250 g)', 30], ['Eiweißshake', 25], ['Hüttenkäse (200 g)', 24], ['2 gekochte Eier', 13], ['Handvoll Edamame', 11], ['Thunfisch (1 Dose)', 25]];
+  return `<div class="card info no-print">💪 <b>Noch ca. ${gap} g Eiweiß bis zu deinem Ziel (${c.protein} g).</b> Ideen: ${ideas.filter(i => i[1] <= gap + 10).slice(0, 3).map(i => `${i[0]} ≈ ${i[1]} g`).join(' · ')}.
+    <div class="small muted" style="margin-top:4px">Als Snack auf „Heute“ eintragen oder unter Einstellungen → Ernährung „Eiweißreiche Gerichte“ einschalten.</div></div>`;
+}
 // Hinweise auf „Heute“: Ziel erreicht → Halten vorschlagen · Aktivitätsstufe passt nicht zu den Trainingstagen
 function goalHints(w, c) {
   const p = S.profile; let h = '';
@@ -43,7 +54,7 @@ const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfoh
 /* ---------- Speicher ---------- */
 const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null, kid: {}, shopExtra: [] });
 // Diese Einstellungen gelten für den ganzen Haushalt (werden geteilt); alles andere im Profil ist persönlich
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot'];
 // Haushalts-Einstellung ändern: im eigenen Profil und im geteilten Teil
 const setHH = (k, v) => { if (S.profile) S.profile[k] = v; S.hh = Object.assign(S.hh || {}, { [k]: v }); };
 const pickHH = p => { const o = {}; for (const k of HH_KEYS) if (p && p[k] !== undefined) o[k] = p[k]; return o; };
@@ -201,7 +212,7 @@ function calcFor(w) {
   const floor = p.sex === 'm' ? 1500 : 1200;
   const target = Math.max(Math.round((tdee - deficit) / 10) * 10, floor);
   // Eiweiß: Abnehmen 1,6 g/kg Zielgewicht (schützt die Muskeln) · Halten 1,6 g/kg · Aufbau 2 g/kg Körpergewicht
-  const protein = Math.round(mode === 'aufbau' ? 2.0 * w : mode === 'halten' ? 1.6 * Math.min(w, p.goal || w) : 1.6 * p.goal);
+  const protein = Math.max(Math.round(mode === 'aufbau' ? 2.0 * w : mode === 'halten' ? 1.6 * Math.min(w, p.goal || w) : 1.6 * p.goal), p.protMin || 0); // eigene Mindestmenge geht vor
   const fat = Math.round(target * 0.3 / 9);
   const carbs = Math.max(0, Math.round((target - protein * 4 - fat * 9) / 4));
   const bmi = w / (p.height / 100) ** 2;
@@ -367,8 +378,9 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
     if (r.healthy) x *= 2;                       // besonders gesunde Rezepte (Programm 21, Frisch und Gut) bevorzugen
     x *= stockBoost(r);                            // Vorräte aus Kühlschrank/Gefriertruhe verbrauchen (bald Ablaufendes zuerst)
     // Eiweißreiche Gerichte bevorzugen (Anteil der Kalorien aus Eiweiß; Ziel ≈ 30 %)
+    // „Eiweißreich“ (Haushalt) bzw. eine persönliche Mindestmenge über dem Bedarf: deutlich stärker gewichten
     const share = s.k ? s.p * 4 / s.k : 0;
-    x *= Math.min(4, Math.max(0.2, (share / 0.2) ** 2));
+    x *= protHigh() ? Math.min(20, Math.max(0.05, (share / 0.22) ** 4)) : Math.min(4, Math.max(0.2, (share / 0.2) ** 2));
     return x;
   });
   let rnd = Math.random() * w.reduce((a, b) => a + b, 0);
@@ -383,6 +395,10 @@ function fixedBreakfast() {
   const p = pool('fruehstueck');
   return (p.find(r => r.id === S.profile.breakfastId) || p.find(r => r.id === 'f8') || p[0]).id;
 }
+// Meal-Prep: Mittagessen am Kochtag für N Tage (2, 3 oder 4) – danach Reste. Ältere Einstellung „true“ = 2 Tage.
+const prepN = () => { const m = S.profile && S.profile.mealprep; return m === true ? 2 : Number(m) >= 2 ? Math.min(4, Number(m)) : 0; };
+const prepIsCopy = i => { const n = prepN(); return !!n && i % n !== 0; };
+const prepLen = i => { const n = prepN(); return n ? Math.min(n, 7 - (i - i % n)) : 1; };
 function genMeals(wk) {
   const days = [], st = { fleisch: 0, fisch: 0, huelsen: 0, tm: 0 }, target = calc().target, fixed = fixedBreakfast();
   const count = (id, type, mult) => {
@@ -394,8 +410,8 @@ function genMeals(wk) {
     const date = addDays(parse(wk), i), planned = slotsFor(date).map(m => m.id);
     const d = { eaten: {} };
     for (const mt of MEALTYPES) {
-      const prepPair = S.profile.mealprep && mt.id === 'mittag';
-      const isCopy = prepPair && i % 2 === 1, mult = prepPair && !isCopy && i < 6 ? 2 : 1;
+      const prepPair = prepN() && mt.id === 'mittag';
+      const isCopy = prepPair && prepIsCopy(i), mult = prepPair && !isCopy ? prepLen(i) : 1;
       let id;
       if (isCopy) id = days[i - 1].mittag;
       else if (fixed && mt.id === 'fruehstueck' && i < 5) id = fixed;
@@ -410,7 +426,7 @@ function genMeals(wk) {
   if (S.profile.tm6) {
     const tmIds = type => pool(type).filter(isTM);
     for (let i = 0; i < 7 && st.tm < TM_MIN; i++) {
-      if (S.profile.mealprep && i % 2 === 1) continue; // Kopien werden mit dem Vortag getauscht
+      if (prepIsCopy(i)) continue; // Reste-Tage werden mit dem Kochtag getauscht
       for (const type of ['abend', 'mittag']) {
         if (st.tm >= TM_MIN) break;
         const date = addDays(parse(wk), i);
@@ -423,8 +439,9 @@ function genMeals(wk) {
         const pick = opts[Math.floor(Math.random() * opts.length)];
         st.fleisch += mealStats(pick, factorFor(pick, type, target)).fleisch - curMeat;
         days[i][type] = pick.id;
-        if (type === 'mittag' && S.profile.mealprep && i < 6) days[i + 1].mittag = pick.id;
-        st.tm += type === 'mittag' && S.profile.mealprep && i < 6 ? 2 : 1;
+        const len = type === 'mittag' ? prepLen(i) : 1;
+        for (let j = 1; j < len; j++) days[i + j].mittag = pick.id;
+        st.tm += len;
       }
     }
   }
@@ -434,14 +451,14 @@ function genMeals(wk) {
     for (let i = 0; i < 7; i++) {
       const date = addDays(parse(wk), i), planned = slotsFor(date).map(m => m.id).filter(t => t === 'mittag' || t === 'abend');
       if (!planned.length) continue;
-      const leftover = S.profile.mealprep && i % 2 === 1 && planned.includes('mittag');
+      const leftover = prepIsCopy(i) && planned.includes('mittag');
       if (leftover || planned.some(t => isQuick(R(days[i][t])))) continue;
       for (const type of ['abend', 'mittag']) {
         if (!planned.includes(type)) continue;
-        if (type === 'mittag' && S.profile.mealprep && i % 2 === 1) continue;
+        if (type === 'mittag' && prepIsCopy(i)) continue;
         const cur = R(days[i][type]);
         if (isTM(cur) && st.tm <= TM_MIN) continue; // Thermomix-Ziel nicht unterschreiten
-        const m = type === 'mittag' && S.profile.mealprep && i < 6 ? 2 : 1;
+        const m = type === 'mittag' ? prepLen(i) : 1;
         const curMeat = mealStats(cur, factorFor(cur, type, target)).fleisch * m;
         const near = days.slice(Math.max(0, i - 2), i + 3).map(d => d[type]);
         const c = pool(type).filter(r => isQuick(r) && !near.includes(r.id) &&
@@ -454,7 +471,7 @@ function genMeals(wk) {
         st.fleisch += mealStats(pick, factorFor(pick, type, target)).fleisch * m - curMeat;
         if (isTM(cur)) st.tm -= m;
         days[i][type] = pick.id;
-        if (m === 2) days[i + 1].mittag = pick.id;
+        for (let j = 1; j < m; j++) days[i + j].mittag = pick.id;
         break;
       }
     }
@@ -495,9 +512,9 @@ function nextRecipe(type, current, weekDays, date) {
 function setMeal(date, type, id) {
   const wk = weekKey(date), days = ensureMeals(wk).days, i = wd(date);
   const targets = [i];
-  if (S.profile.mealprep && type === 'mittag') {
-    const partner = i % 2 === 0 ? i + 1 : i - 1;
-    if (partner >= 0 && partner < 7 && days[partner].mittag === days[i].mittag) targets.push(partner);
+  if (prepN() && type === 'mittag') { // ganzer Meal-Prep-Block (Kochtag + Reste-Tage)
+    const n = prepN(), s = i - (i % n);
+    for (let t = s; t < Math.min(7, s + n); t++) if (t !== i && days[t].mittag === days[i].mittag) targets.push(t);
   }
   for (const t of targets) { days[t][type] = id; if (days[t].eaten) delete days[t].eaten[type]; }
   save();
@@ -737,13 +754,14 @@ function memberNames() {
   const F = window.FPSync, mem = F && F.members ? F.members : {};
   return Object.entries(mem).map(([id, m]) => ({ me: id === F.memberId, n: m.n || (id === F.memberId ? 'Ich' : 'Mitglied'), t: m.t }));
 }
-// Meal-Prep: an geraden Tagen (Mo, Mi, Fr, So) doppelt kochen, am Folgetag Reste essen
+// Meal-Prep: am Kochtag für mehrere Tage kochen, an den Folgetagen Reste essen.
+// Liefert { kind: 'cook', n: Portionen-Tage } bzw. { kind: 'left', d: Tage seit dem Kochen } oder null.
 function prepInfo(date, type) {
-  if (!S.profile.mealprep || type !== 'mittag') return null;
-  const i = wd(date);
-  // Wird der Koch- bzw. Resttag ausgelassen (auswärts), kocht man nur einfach
-  if (i % 2 === 1) return isSkipped(addDays(date, -1), 'mittag') ? null : 'leftover';
-  return i < 6 && !isSkipped(addDays(date, 1), 'mittag') ? 'cook2' : null;
+  const n = prepN(); if (!n || type !== 'mittag') return null;
+  const i = wd(date), s = i - (i % n), len = Math.min(n, 7 - s);
+  if (i !== s) return isSkipped(addDays(date, s - i), 'mittag') ? null : { kind: 'left', d: i - s };
+  let k = 1; for (let j = 1; j < len; j++) if (!isSkipped(addDays(date, j), 'mittag')) k++; // ausgelassene Reste-Tage nicht mitkochen
+  return k > 1 ? { kind: 'cook', n: k } : null;
 }
 // Kurzes Schild für die Herkunft eines Paket-Rezepts
 function srcLabel(r) {
@@ -769,8 +787,8 @@ function tags(r, date, type) {
   if (r.t !== 'snack' && r.nocook) t.push('<span class="tag quick">🥗 ohne Kochen</span>');
   else if (r.t !== 'snack' && isQuick(r)) t.push('<span class="tag quick">⚡ schnell & einfach</span>');
   const p = date ? prepInfo(date, type) : null;
-  if (p === 'cook2') t.push('<span class="tag prep">🥡 doppelt kochen – für morgen mit</span>');
-  if (p === 'leftover') t.push('<span class="tag prep">🥡 vom Vortag – nur aufwärmen</span>');
+  if (p && p.kind === 'cook') t.push(`<span class="tag prep">🥡 ${p.n === 2 ? 'doppelt' : p.n + '-fach'} kochen – für ${p.n === 2 ? 'morgen' : 'die nächsten ' + (p.n - 1) + ' Tage'} mit</span>`);
+  if (p && p.kind === 'left') t.push(`<span class="tag prep">🥡 ${p.d === 1 ? 'vom Vortag' : 'vorgekocht (vor ' + p.d + ' Tagen)'} – nur aufwärmen</span>`);
   return t.length ? `<div class="tags">${t.join('')}</div>` : '';
 }
 function mealRow(date, mt, target, withCheck) {
@@ -914,8 +932,10 @@ function vHeute() {
   ${shopReminder()}
   ${goalHints(lastW, c)}
   ${expiryCard()}
+  ${proteinTip(t, c)}
   ${backupReminder()}
   ${cycTodayChip()}
+  ${lifeTodayChip()}
   <div class="card">
     <div class="stats">
       ${stat(num(c.target) + ' kcal', 'Dein Tagesziel')}
@@ -984,7 +1004,7 @@ function vErnaehrung() {
       <button class="btn" data-act="tab" data-p="einkauf">🛒 Einkaufsliste</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
     </div>
-    ${S.profile.mealprep ? '<p class="info">🥡 <b>Meal-Prep aktiv:</b> Mo, Mi, Fr und So kochst du das Mittagessen doppelt – am Folgetag gibt es die zweite Portion. Ein Wechsel gilt für beide Tage.</p>' : '<p class="small muted">🥡 Tipp: Unter ⚙️ Profil kannst du Meal-Prep einschalten (Mittagessen für 2 Tage kochen).</p>'}
+    ${prepN() ? `<p class="info">🥡 <b>Meal-Prep für ${prepN()} Tage:</b> Am Kochtag (${[0, 1, 2, 3, 4, 5, 6].filter(i => i % prepN() === 0).map(i => DAYS[i]).join(', ')}) kochst du das Mittagessen für ${prepN()} Tage – an den Folgetagen nur aufwärmen. Ein Wechsel gilt für den ganzen Block. Tipp: Ab Tag 3 Portionen einfrieren oder gut gekühlt lagern.</p>` : '<p class="small muted">🥡 Tipp: Unter ⚙️ Einstellungen → Ernährung kannst du Meal-Prep einschalten (Mittagessen für 2, 3 oder 4 Tage vorkochen).</p>'}
     ${persons() > 1 ? `<p class="small muted">👥 Kochen & Einkauf für ${persons()} Personen – alle Nährwerte gelten pro Person.</p>` : ''}
     <p class="small muted" style="margin-bottom:0">🎉 Genusstage (Feiertage, Geburtstage) trägst du unter ⚙️ Profil ein.</p>
   </div>
@@ -1695,6 +1715,7 @@ function vFortschritt() {
     <div class="badges">${ach.map(a => `<div class="badge ${a.done ? 'on' : ''}" title="${a.d}"><span class="bi">${a.i}</span><span class="bn">${a.n}</span></div>`).join('')}</div>
   </div>
   ${suppStatsCard()}
+  ${lifeStatsCard()}
   <div class="card linkcard" data-tab="gesundheit">❤️ <b>Gesundheit</b> <span class="small muted">– Bauchumfang, Schlaf, Schritte, Blutdruck, Blutwerte, Fotos ›</span></div>
   <div class="grid">
     <div class="card">
@@ -1721,7 +1742,7 @@ function kw(d) {
 let psec = null; // geöffneter Bereich (null = Übersicht)
 const PSECS = [
   ['me', '👤', 'Körperdaten & Ziel', () => `${num(currentWeight(), 1)} kg → ${num(S.profile.goal, 1)} kg · ${num(calc().target)} kcal/Tag`],
-  ['food', '🥗', 'Ernährung & Einkauf', () => [S.profile.persons > 1 ? `${S.profile.persons} Personen` : '1 Person', S.profile.tm6 && 'Thermomix', S.profile.quick && 'Schnell', S.profile.med && 'Mediterran', S.profile.kids && 'Kinder', S.profile.mealprep && 'Meal-Prep'].filter(Boolean).join(' · ')],
+  ['food', '🥗', 'Ernährung & Einkauf', () => [S.profile.persons > 1 ? `${S.profile.persons} Personen` : '1 Person', S.profile.tm6 && 'Thermomix', S.profile.quick && 'Schnell', S.profile.med && 'Mediterran', S.profile.kids && 'Kinder', prepN() && `Meal-Prep ${prepN()} Tage`, S.profile.prot === 'hoch' && 'Eiweißreich'].filter(Boolean).join(' · ')],
   ['train', '💪', 'Training', () => `${(S.profile.trainDays || []).length}× pro Woche · ${S.profile.level === 'fort' ? 'Fortgeschritten' : 'Einsteiger'}`],
   ['supp', '💊', 'Supplements & Wasser', () => (suppList().length ? suppList().map(s => s.i).join(' ') : 'noch nichts ausgewählt')],
   ['health', '❤️', 'Gesundheitsdaten', () => H_MODS.filter(([k]) => hOn(k)).map(m => m[1]).join(' ')],
@@ -1796,13 +1817,14 @@ function vProfil() {
       <label class="f">Zielgewicht (kg)<input type="number" name="goal" step="0.1" min="35" max="300" value="${p.goal}" inputmode="decimal" required></label>
       <label class="f">Aktivität inkl. Sport ${sel('activity', ACTIVITY, p.activity)}
         <span class="small muted">Passend zu deinen Trainings- & Sporttagen: <b>${String(suggestActivity(p)).replace('.', ',')}</b> – ${(ACTIVITY.find(a => a[0] === suggestActivity(p)) || ['', ''])[1].split(':')[0]}</span></label>
-      <label class="f">Abnehm-Tempo ${sel('rate', RATES, p.rate)}<span class="small muted">gilt nur bei „Abnehmen“</span></label>
+Abnehmen</span></label>„Abnehmen“</span></label>
     </div>${saveBtn}</div>
     <div class="card${sx('food')}"><h2>Ernährung & Einkauf <span class="small muted">· gilt für den ganzen Haushalt</span></h2><div class="form-grid">
       <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
       <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
       <label class="f">Fleisch pro Woche ${sel('meat', [['dge', 'max. 300 g (DGE-Empfehlung)'], ['mittel', 'max. 600 g'], ['frei', 'keine Begrenzung']], p.meat || 'dge')}</label>
-      <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['1', 'Ja – Mittagessen für 2 Tage vorkochen']], p.mealprep ? '1' : '0')}</label>
+      <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['2', 'Mittagessen für 2 Tage vorkochen'], ['3', 'Mittagessen für 3 Tage vorkochen'], ['4', 'Mittagessen für 4 Tage vorkochen']], String(p.mealprep === true ? 2 : Number(p.mealprep) || 0))}</label>
+      <label class="f">Eiweiß ${sel('prot', [['normal', 'Ausgewogen (Standard)'], ['hoch', '💪 Eiweißreiche Gerichte stark bevorzugen']], p.prot || 'normal')}</label>
       <label class="f">Personen im Haushalt ${sel('persons', [1, 2, 3, 4, 5, 6].map(n => [n, n === 1 ? '1 Person' : `${n} Personen`]), p.persons || 1)}</label>
       <label class="f">Frühstück ${sel('breakfast', [['abwechslung', 'Abwechslungsreich'], ['gleich', 'Meist gleich (Mo–Fr)']], p.breakfast || 'abwechslung')}</label>
       <label class="f">Lieblingsfrühstück ${sel('breakfastId', RECIPES.filter(r => r.t === 'fruehstueck' && (isMuesli(r) || r.mine || r.id === (p.breakfastId || 'f8'))).map(r => [r.id, (r.mine ? '🏠 ' : '') + r.n]), p.breakfastId || 'f8')}
@@ -1936,7 +1958,7 @@ const genussTips = () => `<div class="card gtips"><h2>💡 Genießen ohne schlec
 const vFeste = () => `${vFeasts()}${genussCard()}${genussTips()}`;
 const vHaushalt = () => `${syncCard()}${myDevicesCard()}`;
 const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil,
-  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager(), lexikon: () => vLexikon() };
+  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager(), lexikon: () => vLexikon(), lifestyle: () => vLifestyle() };
 // Untere Leiste: die täglichen Bereiche, jeweils mit eigener dezenter Farbe
 const TABS = [['heute', 'Heute', '🏠', '#a8ee0c'], ['ernaehrung', 'Essen', '🥗', '#a8ee0c'], ['einkauf', 'Einkauf', '🛒', '#a8ee0c'], ['training', 'Training', '💪', '#a8ee0c'], ['fortschritt', 'Verlauf', '📈', '#a8ee0c']];
 // ☰-Menü: seltener genutzte Bereiche (Platz für Erweiterungen)
@@ -1944,6 +1966,7 @@ const DRAWER = [
   ['zyklus', '🌸', 'Zyklus', '#e8789f', () => isWoman()],
   ['gesundheit', '❤️', 'Gesundheit', '#a8ee0c', () => true],
   ['arzt', '🩺', 'Arzttermine & Impfungen', '#a8ee0c', () => true],
+  ['lifestyle', '🌿', 'Lifestyle & Erholung', '#a8ee0c', () => true],
   ['lager', '🧊', 'Kühlschrank & Vorrat', '#a8ee0c', () => true],
   ['lexikon', '📚', 'Übungs-Lexikon', '#a8ee0c', () => true],
   ['rezepte', '📖', 'Rezeptbuch', '#a8ee0c', () => true],
@@ -2012,7 +2035,7 @@ function openRecipe(ctx) {
       <span class="muted small">${num(nut(x, factorFor(x, type)).k)} kcal · ${x.min} Min. · ${x.ing.length} Zutaten ${groupIcons(x)}${x.veg ? '🌱' : ''}</span></span></button>`).join('') : '';
   const ph = r.img ? { own: true } : hasPhoto(r.id) ? PHOTOS[r.id] : null, tm = isTM(r);
   // Zutatenmengen: × Personen, bei Meal-Prep doppelt (heute + morgen)
-  const pers = S.profile ? persons() : 1, prep = date && prepInfo(date, type) === 'cook2' ? 2 : 1;
+  const pers = S.profile ? persons() : 1, prep = (() => { const p = date && prepInfo(date, type); return p && p.kind === 'cook' ? p.n : 1; })();
   const mult = r.cake ? r.batch : pers * prep;
   const tf = r.cake ? r.batch : (S.profile ? totalFactor(r, type) : 1) * prep; // Gesamtmenge = Portionen aller (je nach Kalorienziel)
   const portionsLabel = r.cake ? `(ganzer Kuchen = ${r.batch} Stück)` : mult === 1 ? '(1 Portion)' : `(${mult} Portionen: ${pers > 1 ? pers + ' Personen' : '1 Person'}${prep > 1 ? ' × 2 Tage' : ''})`;
@@ -2454,7 +2477,7 @@ document.addEventListener('submit', e => {
     const p = {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
-      mealprep: fd.get('mealprep') === '1', meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
+      mealprep: Math.min(4, Number(fd.get('mealprep')) || 0), prot: fd.get('prot') || 'normal', protMin: Math.max(0, Math.min(300, Math.round(+fd.get('protMin') || 0))) || undefined, meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
       breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', kids: fd.get('kids') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
       pic: old ? old.pic : undefined, ks: fd.get('ks') || 'leo', ziel: fd.get('ziel') || 'ab',
@@ -2472,7 +2495,7 @@ document.addEventListener('submit', e => {
     const changed = k => !old || JSON.stringify(old[k]) !== JSON.stringify(p[k]);
     // Essensplan nur neu würfeln, wenn sich Haushalts-Einstellungen wirklich ändern (nicht, wenn ein neues Mitglied nur seine Körperdaten anlegt)
     const hhChanged = k => S.hh ? JSON.stringify(S.hh[k]) !== JSON.stringify(p[k]) : changed(k);
-    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'kids', 'cake'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
+    if (['diet', 'mealprep', 'meat', 'breakfast', 'breakfastId', 'tm6', 'quick', 'med', 'tofu', 'kids', 'cake', 'prot'].some(hhChanged)) for (const k of Object.keys(S.meals)) if (k >= cur) delete S.meals[k];
     S.hh = pickHH(p);
     if (['trainDays', 'level', 'cardio', 'hiit', 'pilates', 'athletik', 'mobil', 'ks', 'bw', 'vbDays', 'beachDays', 'season'].some(changed)) for (const k of Object.keys(S.workouts)) if (k >= cur) delete S.workouts[k];
     save();

@@ -978,3 +978,25 @@ html.light { --fig: #1d2521; --fig2: #9aa5a0; }
 .anim .ground { stroke: var(--line) !important; }
 .anim .mat { fill: rgba(168, 238, 12, .35) !important; }
 .anim .wt { fill: var(--accent) !important; }
+
+/* Lifestyle & Erholung */
+.lifehero { display: flex; align-items: center; gap: 14px; }
+.lring { width: 84px; height: 84px; flex: none; }
+.lring .bg { fill: none; stroke: var(--line); stroke-width: 8; }
+.lring .fg { fill: none; stroke: var(--accent); stroke-width: 8; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 40px 40px; transition: stroke-dashoffset .6s ease; }
+.lring text { fill: var(--text); font: 700 16px 'Montserrat', system-ui, sans-serif; }
+.lifeseg .btn { font-size: 1.15rem; padding: 8px 4px; }
+.lifegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.lifebtn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--card2); color: inherit; font: inherit; font-size: .82rem; line-height: 1.2; text-align: center; cursor: pointer; }
+.lifebtn span { font-size: 1.6rem; }
+.lifebtn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.lifeform { margin-top: 10px; }
+.lifetop { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+.lifetop div { display: flex; flex-direction: column; align-items: center; background: var(--card2); border-radius: 12px; padding: 8px 4px; }
+.lifetop div > span:first-child { font-size: 1.5rem; }
+.liferow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.liferow .lic { font-size: 1.5rem; } .liferow .ltx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lifechip { display: block; width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.lifebars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; height: 90px; }
+.lifebars div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.lifebars i { display: block; width: 70%; min-height: 3px; background: var(--accent); border-radius: 6px 6px 2px 2px; }

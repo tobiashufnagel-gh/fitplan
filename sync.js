@@ -20,7 +20,7 @@ function fromMap(p, m) {
   if (p === 'shopExtra') return items.map(x => x[1]).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return Object.fromEntries(items);
 }
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot'];
 const KEY = 'fitplan_household';
 let MID = localStorage.getItem('fitplan_member');
 if (!MID) { MID = 'm' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join(''); localStorage.setItem('fitplan_member', MID); }
@@ -81,7 +81,7 @@ const schedulePush = () => { push(); pushMe(); };
 /* ---------- Persönlicher Abgleich zwischen den EIGENEN Geräten (Handy ↔ PC) ----------
    Liegt unter households/<persönlicher Code>/me/<Teil> (gleiche Firebase-Regeln wie der Haushalt).
    Die anderen Haushaltsmitglieder kennen diesen Code nicht und sehen die Daten daher nicht. */
-const ME_PARTS = ['me', 'weights', 'workouts', 'acts', 'supps', 'suppLog', 'health', 'cycle', 'snacks', 'best'];
+const ME_PARTS = ['me', 'weights', 'workouts', 'acts', 'supps', 'suppLog', 'health', 'cycle', 'snacks', 'best', 'life'];
 const personal = { pid: localStorage.getItem('fitplan_personal'), status: 'off', last: {}, unsub: null };
 const MK = () => personal.pid || MID;
 const pref = p => state.api.ref(state.db, `households/${personal.pid}/me${p ? '/' + p : ''}`);
