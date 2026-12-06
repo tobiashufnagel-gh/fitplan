@@ -392,7 +392,7 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
     if (S.profile.quick && isQuick(r)) x *= 2;     // Schnell & einfach bevorzugen (1 pro Tag wird zusätzlich garantiert)
     if (S.profile.med && isMed(r)) x *= 3;         // Mediterrane Küche bevorzugen
     if (S.profile.kids && isKid(r)) x *= 2.5;      // Kinderfreundliche Gerichte bevorzugen
-    if (S.profile.dg && isDG(r)) x *= 2.5;         // Dampfgarer-Gerichte bevorzugen
+    if (S.profile.dg && isDG(r)) x *= 4;           // Dampfgarer-Gerichte deutlich bevorzugen
     if (r.healthy) x *= 2;                       // besonders gesunde Rezepte (Programm 21, Frisch und Gut) bevorzugen
     x *= stockBoost(r);                            // Vorräte aus Kühlschrank/Gefriertruhe verbrauchen (bald Ablaufendes zuerst)
     // Eiweißreiche Gerichte bevorzugen (Anteil der Kalorien aus Eiweiß; Ziel ≈ 30 %)
@@ -1892,7 +1892,7 @@ function vProfil() {
   }
   const saveBtn = S.profile ? '<div class="row" style="margin-top:12px"><button class="btn primary" data-stay="1">💾 Speichern</button></div>' : '';
   // Ein/Aus-Schalter statt Auswahlliste mit nur zwei Möglichkeiten
-  const tg = (name, val, label, hint, on) => `<label class="tgl"><input type="checkbox" name="${name}" value="${val}" ${on ? 'checked' : ''}><span class="tsw" aria-hidden="true"></span><span class="tlb"><b>${label}</b>${hint ? `<span>${hint}</span>` : ''}</span></label>`;
+  const tg = (name, val, label, hint, on) => `<label class="tgl"><input type="checkbox" role="switch" name="${name}" value="${val}" ${on ? 'checked' : ''}><span class="tsw" aria-hidden="true"></span><span class="tlb"><b>${label}</b>${hint ? `<span>${hint}</span>` : ''}</span></label>`;
   const chips = (name, sel) => `<div class="chips">${DAYS.map((d, i) => `<label><input type="checkbox" name="${name}" value="${i}" ${sel.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>`;
   const mode = !S.profile ? 'all' : (psec || 'menu'), sx = k => (mode === 'all' || mode === k ? '' : ' hid');
   return `${profileHead(mode)}
