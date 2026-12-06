@@ -1,6 +1,6 @@
 // Service Worker: macht Leo offline nutzbar.
 // Strategie "erst Netz, dann Cache": Updates kommen sofort an, ohne Netz läuft die gespeicherte Version.
-const CACHE = 'fitplan-v52';
+const CACHE = 'fitplan-v55';
 const VOICE_FILES = ['voice/ingrid-2.json', 'voice/ingrid-anleitung-1.json', 'voice/ingrid-notfall-4.json', 'voice/ingrid-achtsam-1.json']; // aktuelle Stimm-Dateien
 const FILES = ['./', 'index.html', 'styles.css', 'data.js', 'anim.js', 'app.js', 'extras.js', 'health.js', 'alltag.js', 'lifestyle.js', 'notfall.js', 'wetter.js', 'achtsam.js', 'ical.js', 'packs.js', 'sync-config.js', 'sync.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'images/logo-leo.jpg', 'images/logo-mini.png', 'images/credits.js', 'fonts/montserrat.woff2',

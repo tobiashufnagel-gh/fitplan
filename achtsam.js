@@ -83,50 +83,53 @@ function relaxNext() {
 function relaxStop() { if (!rx) return; clearTimeout(rx.timer); if (rx.wl) rx.wl.release().catch(() => {}); rx = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); if (vAudio) vAudio.pause(); }
 
 /* ---------- Zitate (gemeinfreie Klassiker in eigener Übersetzung + Leo-Gedanken) ---------- */
-const QUOTES = [
-  ['Nicht weil es schwer ist, wagen wir es nicht, sondern weil wir es nicht wagen, ist es schwer.', 'Seneca'],
-  ['Das Glück deines Lebens hängt von der Beschaffenheit deiner Gedanken ab.', 'Marc Aurel'],
-  ['Es sind nicht die Dinge selbst, die uns beunruhigen, sondern unsere Meinungen über die Dinge.', 'Epiktet'],
-  ['Auch eine Reise von tausend Meilen beginnt mit dem ersten Schritt.', 'Laotse'],
-  ['Es ist nicht wichtig, wie langsam du gehst, solange du nicht stehen bleibst.', 'Konfuzius'],
-  ['Wir sind, was wir wiederholt tun. Vortrefflichkeit ist daher keine Handlung, sondern eine Gewohnheit.', 'nach Aristoteles'],
-  ['Es ist nicht genug zu wissen, man muss auch anwenden; es ist nicht genug zu wollen, man muss auch tun.', 'Johann Wolfgang von Goethe'],
-  ['Wer immer strebend sich bemüht, den können wir erlösen.', 'Johann Wolfgang von Goethe'],
-  ['Der Mensch ist nur da ganz Mensch, wo er spielt.', 'Friedrich Schiller'],
-  ['Wer ein Warum zum Leben hat, erträgt fast jedes Wie.', 'Friedrich Nietzsche'],
-  ['In zwanzig Jahren wirst du mehr enttäuscht sein über die Dinge, die du nicht getan hast, als über die, die du getan hast.', 'Mark Twain zugeschrieben'],
-  ['Das Geheimnis des Vorwärtskommens besteht darin, den ersten Schritt zu tun.', 'Mark Twain zugeschrieben'],
-  ['Was hinter uns liegt und was vor uns liegt, ist klein im Vergleich zu dem, was in uns liegt.', 'Ralph Waldo Emerson zugeschrieben'],
-  ['Ob du denkst, du kannst es, oder du kannst es nicht – du wirst auf jeden Fall recht behalten.', 'Henry Ford zugeschrieben'],
-  ['Wer nichts weiß, muss alles glauben.', 'Marie von Ebner-Eschenbach'],
-  ['Die Zeit ist das Einzige, was wir wirklich besitzen.', 'nach Seneca'],
-  ['Behandle deinen Körper, als würdest du ihn noch hundert Jahre brauchen.', 'Leo'],
-  ['Du musst nicht perfekt sein. Du musst nur heute ein bisschen besser für dich sorgen als gestern.', 'Leo'],
-  ['Ein Leopard jagt nicht jeden Tag – aber er bleibt jeden Tag in Bewegung.', 'Leo'],
-  ['Kleine Schritte, jeden Tag: Daraus werden große Veränderungen.', 'Leo'],
-  ['Ruhe ist kein Stillstand. Erholung ist Teil des Trainings.', 'Leo'],
-  ['Feiere deine Fortschritte – auch die kleinen.', 'Leo'],
-  ['Dein Tempo ist das richtige Tempo.', 'Leo'],
-  ['Disziplin ist, sich daran zu erinnern, was man wirklich will.', 'Leo'],
-  ['Heute ist ein guter Tag, um nett zu dir selbst zu sein.', 'Leo'],
-  ['Atme. Du hast schon viele schwere Tage geschafft.', 'Leo'],
-  ['Motivation bringt dich in Gang. Gewohnheit bringt dich weiter.', 'Leo'],
-  ['Es geht nicht um das Ziel allein – es geht darum, wer du auf dem Weg wirst.', 'Leo'],
-  ['Wer Freude an kleinen Dingen hat, hat jeden Tag Grund zur Freude.', 'Leo'],
-  ['Geschmeidig wie ein Leopard: stark, ruhig und bereit für den nächsten Sprung.', 'Leo'],
-  ['Der beste Zeitpunkt, einen Baum zu pflanzen, war vor zwanzig Jahren. Der zweitbeste ist jetzt.', 'Sprichwort'],
-  ['Fall siebenmal hin, steh achtmal auf.', 'Japanisches Sprichwort'],
-  ['Das Leben ist wie Fahrradfahren. Um die Balance zu halten, musst du in Bewegung bleiben.', 'Albert Einstein zugeschrieben'],
-  ['Freude ist die einfachste Form der Dankbarkeit.', 'nach Karl Barth'],
-  ['Man muss das Unmögliche versuchen, um das Mögliche zu erreichen.', 'Hermann Hesse zugeschrieben'],
-  ['Gesundheit ist nicht alles, aber ohne Gesundheit ist alles nichts.', 'Arthur Schopenhauer zugeschrieben'],
-  ['Wer sich Zeit für Bewegung nimmt, muss sich später keine Zeit für Krankheit nehmen.', 'nach Sebastian Kneipp'],
-  ['Achte auf deine Gedanken, denn sie werden zu Worten. Achte auf deine Worte, denn sie werden zu Taten.', 'Sprichwort'],
-  ['Glück ist kein Ziel, sondern eine Art zu reisen.', 'Sprichwort'],
-  ['Mut steht am Anfang des Handelns, Glück am Ende.', 'Demokrit'],
+const QUOTES = [ // „|“ = Zeilenumbruch (zweizeilig)
+  ['Nicht weil es schwer ist, zögern wir –|weil wir zögern, wird es schwer.', 'nach Seneca'],
+  ['Auch eine Reise von tausend Meilen|beginnt mit dem ersten Schritt.', 'Laotse'],
+  ['Egal, wie langsam du gehst –|Hauptsache, du bleibst nicht stehen.', 'nach Konfuzius'],
+  ['Wir sind, was wir wiederholt tun.|Exzellenz ist eine Gewohnheit.', 'nach Aristoteles'],
+  ['Es ist nicht genug zu wollen,|man muss auch tun.', 'Johann Wolfgang von Goethe'],
+  ['Wer ein Warum zum Leben hat,|erträgt fast jedes Wie.', 'Friedrich Nietzsche'],
+  ['Ob du denkst, du kannst es, oder nicht –|du wirst recht behalten.', 'Henry Ford zugeschrieben'],
+  ['Das Geheimnis des Vorwärtskommens:|einfach anfangen.', 'nach Mark Twain'],
+  ['Fall siebenmal hin,|steh achtmal auf.', 'Japanisches Sprichwort'],
+  ['Der beste Zeitpunkt war gestern.|Der zweitbeste ist jetzt.', 'Sprichwort'],
+  ['Mut steht am Anfang des Handelns,|Glück am Ende.', 'Demokrit'],
+  ['Man muss das Unmögliche versuchen,|um das Mögliche zu erreichen.', 'Hermann Hesse zugeschrieben'],
+  ['Um die Balance zu halten,|musst du in Bewegung bleiben.', 'nach Albert Einstein'],
+  ['Fang an, wo du bist. Nutze, was du hast.|Tu, was du kannst.', 'Arthur Ashe zugeschrieben'],
+  ['Erfolg ist die Summe kleiner Schritte,|Tag für Tag wiederholt.', 'nach Robert Collier'],
+  ['Wer kämpft, kann verlieren.|Wer nicht kämpft, hat schon verloren.', 'Bertolt Brecht zugeschrieben'],
+  ['Es ist nie zu spät, das zu werden,|was du hättest sein können.', 'George Eliot zugeschrieben'],
+  ['Wer aufhört, besser zu werden,|hat aufgehört, gut zu sein.', 'Philip Rosenthal zugeschrieben'],
+  ['Ein Ziel ohne Plan ist nur ein Wunsch.|Mach heute den ersten Schritt.', 'nach Antoine de Saint-Exupéry'],
+  ['Steter Tropfen|höhlt den Stein.', 'Sprichwort'],
+  ['Schweiß ist nur Schwäche,|die den Körper verlässt.', 'Sportler-Weisheit'],
+  ['Kleine Schritte, jeden Tag –|daraus werden große Veränderungen.', 'Leo'],
+  ['Motivation bringt dich in Gang.|Gewohnheit bringt dich weiter.', 'Leo'],
+  ['Du musst nicht perfekt sein.|Du musst nur dranbleiben.', 'Leo'],
+  ['Ein Leopard jagt nicht jeden Tag –|aber er bleibt immer in Bewegung.', 'Leo'],
+  ['Feiere deine Fortschritte –|auch die kleinen.', 'Leo'],
+  ['Dein Tempo ist das richtige Tempo.|Hauptsache, du gehst los.', 'Leo'],
+  ['Disziplin heißt, sich zu erinnern,|was man wirklich will.', 'Leo'],
+  ['Du hast schon so viel geschafft.|Heute kommt der nächste Schritt.', 'Leo'],
+  ['Stark, ruhig und geschmeidig –|bereit für den nächsten Sprung.', 'Leo'],
+  ['Jedes Training zählt –|auch das kurze.', 'Leo'],
+  ['Der Muskelkater von morgen|ist der Stolz von übermorgen.', 'Leo'],
+  ['Kein Training bereut man.|Nur das, das man ausgelassen hat.', 'Leo'],
+  ['Heute ein bisschen besser als gestern –|mehr braucht es nicht.', 'Leo'],
+  ['Glaub an dich –|du bist stärker, als du denkst.', 'Leo'],
+  ['Erholung ist kein Stillstand –|sie ist Teil des Trainings.', 'Leo'],
+  ['Bewegung ist die beste Medizin –|und du hast sie selbst in der Hand.', 'Leo'],
+  ['Was du heute tust,|spürt dein Körper morgen.', 'Leo'],
+  ['Zweifle nie an dir –|ein Leopard zählt nicht seine Flecken.', 'Leo'],
+  ['Jeder Tag ist eine neue Chance,|es besser zu machen.', 'Leo'],
+  ['Der Weg ist das Ziel –|und du bist schon mittendrin.', 'Leo'],
+  ['Ausreden verbrennen keine Kalorien.|Bewegung schon.', 'Leo'],
 ];
 const quoteToday = () => { const d = today(), n = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5) + d.getFullYear() * 7; return QUOTES[n % QUOTES.length]; };
-const quoteCard = (small) => { const [q, a] = quoteToday(); return `<div class="card quote ${small ? 'qsmall' : ''}"><div class="qmark">“</div><p class="qtext">${q}</p><p class="qauth">— ${a}</p></div>`; };
+const qHtml = q => q.split('|').map(nfEsc).join('<br>');
+const quoteCard = (small) => { const [q, a] = quoteToday(); return `<div class="card quote ${small ? 'qsmall' : ''}"><div class="qmark">“</div><p class="qtext">${qHtml(q)}</p><p class="qauth">— ${a}</p></div>`; };
 
 /* ---------- Tages-Journal ---------- */
 const JMOODS = [['😣', 'schwer'], ['😕', 'mäh'], ['😐', 'okay'], ['🙂', 'gut'], ['😄', 'super']];
@@ -168,7 +171,7 @@ function mindTodayCard() {
   const todo = !Object.keys(j).length && h >= 5 && h < 12 ? '<button class="btn" data-tab="achtsam" style="margin-top:8px">📔 Morgen-Journal ausfüllen</button>'
     : !j.gut && h >= 19 ? '<button class="btn" data-tab="achtsam" style="margin-top:8px">🌙 Was war heute schön?</button>' : '';
   const [q, a] = quoteToday();
-  return `<div class="card quote qsmall"><div class="qmark">“</div><p class="qtext">${q}</p><p class="qauth">— ${a}</p>${todo}</div>`;
+  return `<div class="card quote qsmall"><div class="qmark">“</div><p class="qtext">${qHtml(q)}</p><p class="qauth">— ${a}</p>${todo}</div>`;
 }
 
 /* ---------- Seite ---------- */

@@ -396,9 +396,15 @@ function fixedBreakfast() {
   return (p.find(r => r.id === S.profile.breakfastId) || p.find(r => r.id === 'f8') || p[0]).id;
 }
 // Meal-Prep: Mittagessen am Kochtag für N Tage (2, 3 oder 4) – danach Reste. Ältere Einstellung „true“ = 2 Tage.
-const prepN = () => { const m = S.profile && S.profile.mealprep; return m === true ? 2 : Number(m) >= 2 ? Math.min(4, Number(m)) : 0; };
-const prepIsCopy = i => { const n = prepN(); return !!n && i % n !== 0; };
-const prepLen = i => { const n = prepN(); return n ? Math.min(n, 7 - (i - i % n)) : 1; };
+// Gemischt: mealprep = [Kochtage], z. B. [0, 2, 5] → Mo–Di (2), Mi–Fr (3), Sa–So (2). Ein Kochtag reicht bis zum nächsten, höchstens 4 Tage.
+const PREP_MAX = 4;
+const prepMix = () => { const m = S.profile && S.profile.mealprep; return Array.isArray(m) && m.length ? [...m].map(Number).sort((a, b) => a - b) : null; };
+const prepN = () => { const m = S.profile && S.profile.mealprep; return Array.isArray(m) ? 0 : m === true ? 2 : Number(m) >= 2 ? Math.min(4, Number(m)) : 0; };
+const prepOn = () => !!(prepN() || prepMix());
+const prepStart = i => { const n = prepN(); if (n) return i - i % n; const c = prepMix(); if (!c) return i; const s = c.filter(d => d <= i).pop(); return s === undefined || i - s >= PREP_MAX ? i : s; };
+const prepLen = i => { const s = prepStart(i), n = prepN(); if (n) return Math.min(n, 7 - s); const c = prepMix(); if (!c || !c.includes(s)) return 1; const nx = c.find(d => d > s); return Math.min(PREP_MAX, (nx === undefined ? 7 : nx) - s); };
+const prepIsCopy = i => prepStart(i) !== i;
+const prepPlanText = () => [0, 1, 2, 3, 4, 5, 6].filter(i => !prepIsCopy(i) && prepLen(i) > 1).map(i => `${DAYS[i]} für ${prepLen(i)} Tage`).join(', ');
 function genMeals(wk) {
   const days = [], st = { fleisch: 0, fisch: 0, huelsen: 0, tm: 0 }, target = calc().target, fixed = fixedBreakfast();
   const count = (id, type, mult) => {
@@ -410,7 +416,7 @@ function genMeals(wk) {
     const date = addDays(parse(wk), i), planned = slotsFor(date).map(m => m.id);
     const d = { eaten: {} };
     for (const mt of MEALTYPES) {
-      const prepPair = prepN() && mt.id === 'mittag';
+      const prepPair = prepOn() && mt.id === 'mittag';
       const isCopy = prepPair && prepIsCopy(i), mult = prepPair && !isCopy ? prepLen(i) : 1;
       let id;
       if (isCopy) id = days[i - 1].mittag;
@@ -512,13 +518,66 @@ function nextRecipe(type, current, weekDays, date) {
 function setMeal(date, type, id) {
   const wk = weekKey(date), days = ensureMeals(wk).days, i = wd(date);
   const targets = [i];
-  if (prepN() && type === 'mittag') { // ganzer Meal-Prep-Block (Kochtag + Reste-Tage)
-    const n = prepN(), s = i - (i % n);
+  if (prepOn() && type === 'mittag') { // ganzer Meal-Prep-Block (Kochtag + Reste-Tage)
+    const s = prepStart(i), n = prepLen(s);
     for (let t = s; t < Math.min(7, s + n); t++) if (t !== i && days[t].mittag === days[i].mittag) targets.push(t);
   }
   for (const t of targets) { days[t][type] = id; if (days[t].eaten) delete days[t].eaten[type]; }
   save();
   notifyShortfall(iso(periodStart(date)));
+}
+
+/* ---------- Gerichte verschieben / tauschen ---------- */
+// Einheit: bei Meal-Prep der ganze Mittags-Block (Kochtag + Reste-Tage), sonst ein einzelner Tag
+function moveUnit(i, type) {
+  if (type !== 'mittag' || !prepOn()) return [i];
+  const s = prepStart(i), len = Math.min(prepLen(s), 7 - s);
+  return Array.from({ length: len }, (_, k) => s + k);
+}
+const unitLabel = (wk, u) => u.length > 1 ? `${DAYS[u[0]]}–${DAYS[u[u.length - 1]]}` : `${DAYS[u[0]]} ${dm(addDays(parse(wk), u[0]))}`;
+function openMove(ds, type) {
+  const date = parse(ds), wk = weekKey(date), days = ensureMeals(wk).days, i = wd(date), tIso = iso(today());
+  const dayOf = x => addDays(parse(wk), x), past = u => u.some(x => iso(dayOf(x)) < tIso);
+  const mine = moveUnit(i, type), mt = MEALTYPES.find(m => m.id === type), name = R(days[i][type]).n;
+  let body;
+  if (past(mine)) body = `<p class="small">${mine.length > 1 ? 'Dieser Meal-Prep-Block hat schon begonnen' : 'Dieser Tag ist schon vorbei'} – verschieben geht nur bei Tagen, die noch kommen.</p>`;
+  else {
+    const seen = new Set(mine), opts = [];
+    for (let j = 0; j < 7; j++) {
+      if (seen.has(j)) continue;
+      const u = moveUnit(j, type); u.forEach(x => seen.add(x));
+      if (past(u) || !u.every(x => slotsFor(dayOf(x)).some(m => m.id === type) && !isSkipped(dayOf(x), type))) continue;
+      if (type === 'snack' && (days[i].cake || u.some(x => days[x].cake))) continue;
+      opts.push(`<button class="btn mvopt" data-act="moveTo" data-date="${ds}" data-t="${type}" data-j="${u[0]}"><b>${unitLabel(wk, u)}</b><span class="small muted">dort jetzt: ${R(days[u[0]][type]).n}</span></button>`);
+    }
+    const other = type === 'mittag' ? 'abend' : type === 'abend' ? 'mittag' : null;
+    const canX = other && moveUnit(i, 'mittag').length === 1 && slotsFor(date).some(m => m.id === other) && !isSkipped(date, other);
+    body = `<p class="small muted" style="margin-top:0">Wähle den Tag – die beiden Gerichte tauschen die Plätze. ${mine.length > 1 ? `<b>Meal-Prep:</b> Der ganze Block ${unitLabel(wk, mine)} wandert mit.` : ''}</p>
+      ${opts.join('') || '<p class="small">In dieser Woche ist kein passender Tag mehr frei.</p>'}
+      ${canX ? `<button class="btn mvopt" data-act="moveTo" data-date="${ds}" data-t="${type}" data-j="${i}" data-x="${other}"><b>↕ Mit dem ${other === 'abend' ? 'Abendessen' : 'Mittagessen'} am selben Tag tauschen</b><span class="small muted">${R(days[i][other]).n}</span></button>` : ''}`;
+  }
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">↔️ Verschieben</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <p style="margin:10px 0 6px"><b>${name}</b><br><span class="small muted">${mt.n} · ${unitLabel(wk, mine)}</span></p>${body}</div>`;
+  $('#modal').classList.remove('hidden'); document.body.classList.add('noscroll');
+}
+function moveMeal(ds, type, j, other) {
+  const date = parse(ds), wk = weekKey(date), days = ensureMeals(wk).days, i = wd(date);
+  const before = JSON.stringify(days), name = R(days[i][type]).n;
+  const clear = (x, ty) => { if (days[x].eaten) delete days[x].eaten[ty]; };
+  let msg;
+  if (other) {
+    const a = days[i][type]; days[i][type] = days[i][other]; days[i][other] = a; clear(i, type); clear(i, other);
+    msg = `↕ „${name}“ gibt's jetzt zum ${other === 'abend' ? 'Abendessen' : 'Mittagessen'}.`;
+  } else {
+    const A = moveUnit(i, type), B = moveUnit(j, type), ra = days[A[0]][type], rb = days[B[0]][type];
+    A.forEach(x => { days[x][type] = rb; clear(x, type); }); B.forEach(x => { days[x][type] = ra; clear(x, type); });
+    msg = `↔ „${name}“ jetzt am ${unitLabel(wk, B)}.`;
+  }
+  save(); closeModal(); keepRender();
+  const p1 = iso(periodStart(date)), p2 = iso(periodStart(addDays(parse(wk), j)));
+  notifyShortfall(p1); if (p2 !== p1) notifyShortfall(p2);
+  undoToast(msg, () => { S.meals[wk].days = JSON.parse(before); save(); keepRender(); toast('↩ Rückgängig gemacht.'); });
 }
 
 /* ---------- Einkauf ---------- */
@@ -757,8 +816,8 @@ function memberNames() {
 // Meal-Prep: am Kochtag für mehrere Tage kochen, an den Folgetagen Reste essen.
 // Liefert { kind: 'cook', n: Portionen-Tage } bzw. { kind: 'left', d: Tage seit dem Kochen } oder null.
 function prepInfo(date, type) {
-  const n = prepN(); if (!n || type !== 'mittag') return null;
-  const i = wd(date), s = i - (i % n), len = Math.min(n, 7 - s);
+  if (!prepOn() || type !== 'mittag') return null;
+  const i = wd(date), s = prepStart(i), len = prepLen(s);
   if (i !== s) return isSkipped(addDays(date, s - i), 'mittag') ? null : { kind: 'left', d: i - s };
   let k = 1; for (let j = 1; j < len; j++) if (!isSkipped(addDays(date, j), 'mittag')) k++; // ausgelassene Reste-Tage nicht mitkochen
   return k > 1 ? { kind: 'cook', n: k } : null;
@@ -810,6 +869,7 @@ function mealRow(date, mt, target, withCheck) {
     </div>
     <div class="mbtns no-print">
       <button class="btn icon" title="Nächstes Gericht" aria-label="Gericht wechseln" data-act="swap" data-date="${ds}" data-t="${mt.id}">🔄</button>
+      <button class="btn icon" title="Auf anderen Tag verschieben" aria-label="Gericht verschieben" data-act="move" data-date="${ds}" data-t="${mt.id}">↔️</button>
       <button class="btn icon skipbtn" title="Auswärts / entfällt" aria-label="Mahlzeit abwählen" data-act="skip" data-date="${ds}" data-t="${mt.id}">🍴</button>
     </div>
   </div>`;
@@ -1008,7 +1068,7 @@ function vErnaehrung() {
       <button class="btn" data-act="tab" data-p="einkauf">🛒 Einkaufsliste</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
     </div>
-    ${prepN() ? `<p class="info">🥡 <b>Meal-Prep für ${prepN()} Tage:</b> Am Kochtag (${[0, 1, 2, 3, 4, 5, 6].filter(i => i % prepN() === 0).map(i => DAYS[i]).join(', ')}) kochst du das Mittagessen für ${prepN()} Tage – an den Folgetagen nur aufwärmen. Ein Wechsel gilt für den ganzen Block. Tipp: Ab Tag 3 Portionen einfrieren oder gut gekühlt lagern.</p>` : '<p class="small muted">🥡 Tipp: Unter ⚙️ Einstellungen → Ernährung kannst du Meal-Prep einschalten (Mittagessen für 2, 3 oder 4 Tage vorkochen).</p>'}
+    ${prepOn() ? `<p class="info">🥡 <b>Meal-Prep${prepN() ? ' für ' + prepN() + ' Tage' : ' gemischt'}:</b> Mittagessen vorkochen am ${prepPlanText()} – an den Folgetagen nur aufwärmen. Ein Wechsel gilt für den ganzen Block. Tipp: Ab Tag 3 Portionen einfrieren oder gut gekühlt lagern.</p>` : '<p class="small muted">🥡 Tipp: Unter ⚙️ Einstellungen → Ernährung kannst du Meal-Prep einschalten (Mittagessen für 2, 3 oder 4 Tage vorkochen).</p>'}
     ${persons() > 1 ? `<p class="small muted">👥 Kochen & Einkauf für ${persons()} Personen – alle Nährwerte gelten pro Person.</p>` : ''}
     <p class="small muted" style="margin-bottom:0">🎉 Genusstage (Feiertage, Geburtstage) trägst du unter ⚙️ Profil ein.</p>
   </div>
@@ -1752,7 +1812,7 @@ function kw(d) {
 let psec = null; // geöffneter Bereich (null = Übersicht)
 const PSECS = [
   ['me', '👤', 'Körperdaten & Ziel', () => `${num(currentWeight(), 1)} kg → ${num(S.profile.goal, 1)} kg · ${num(calc().target)} kcal/Tag`],
-  ['food', '🥗', 'Ernährung & Einkauf', () => [S.profile.persons > 1 ? `${S.profile.persons} Personen` : '1 Person', S.profile.tm6 && 'Thermomix', S.profile.quick && 'Schnell', S.profile.med && 'Mediterran', S.profile.kids && 'Kinder', prepN() && `Meal-Prep ${prepN()} Tage`, S.profile.prot === 'hoch' && 'Eiweißreich'].filter(Boolean).join(' · ')],
+  ['food', '🥗', 'Ernährung & Einkauf', () => [S.profile.persons > 1 ? `${S.profile.persons} Personen` : '1 Person', S.profile.tm6 && 'Thermomix', S.profile.quick && 'Schnell', S.profile.med && 'Mediterran', S.profile.kids && 'Kinder', prepOn() && (prepN() ? `Meal-Prep ${prepN()} Tage` : 'Meal-Prep gemischt'), S.profile.prot === 'hoch' && 'Eiweißreich'].filter(Boolean).join(' · ')],
   ['train', '💪', 'Training', () => `${(S.profile.trainDays || []).length}× pro Woche · ${S.profile.level === 'fort' ? 'Fortgeschritten' : 'Einsteiger'}`],
   ['supp', '💊', 'Supplements & Wasser', () => (suppList().length ? suppList().map(s => s.i).join(' ') : 'noch nichts ausgewählt')],
   ['health', '❤️', 'Gesundheitsdaten', () => H_MODS.filter(([k]) => hOn(k)).map(m => m[1]).join(' ')],
@@ -1833,7 +1893,8 @@ Abnehmen</span></label>„Abnehmen“</span></label>
       <label class="f">Ernährungsweise ${sel('diet', [['alles', 'Mischkost (mit Fleisch & Fisch)'], ['veg', 'Vegetarisch']], p.diet)}</label>
       <label class="f">Mahlzeiten pro Tag ${sel('meals', [[3, '3 Mahlzeiten'], [4, '3 Mahlzeiten + 1 Snack']], p.meals)}</label>
       <label class="f">Fleisch pro Woche ${sel('meat', [['dge', 'max. 300 g (DGE-Empfehlung)'], ['mittel', 'max. 600 g'], ['frei', 'keine Begrenzung']], p.meat || 'dge')}</label>
-      <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['2', 'Mittagessen für 2 Tage vorkochen'], ['3', 'Mittagessen für 3 Tage vorkochen'], ['4', 'Mittagessen für 4 Tage vorkochen']], String(p.mealprep === true ? 2 : Number(p.mealprep) || 0))}</label>
+      <label class="f">Meal-Prep ${sel('mealprep', [['0', 'Nein – täglich frisch'], ['2', 'Mittagessen für 2 Tage vorkochen'], ['3', 'Mittagessen für 3 Tage vorkochen'], ['4', 'Mittagessen für 4 Tage vorkochen'], ['mix', 'Gemischt – Kochtage selbst wählen (z. B. 2 + 3 Tage)']], Array.isArray(p.mealprep) ? 'mix' : String(p.mealprep === true ? 2 : Number(p.mealprep) || 0))}</label>
+      <div class="f" id="prepdays" ${Array.isArray(p.mealprep) ? '' : 'hidden'}><span class="small muted">An diesen Tagen vorkochen – reicht jeweils bis zum nächsten Kochtag (max. 4 Tage):</span>${chips('pd', Array.isArray(p.mealprep) ? p.mealprep : [0, 2, 5])}<span class="small muted" id="prepprev">${prepBlocks((Array.isArray(p.mealprep) ? p.mealprep : [0, 2, 5]).map(Number).sort((a, b) => a - b))}</span></div>
       <label class="f">Eiweiß ${sel('prot', [['normal', 'Ausgewogen (Standard)'], ['hoch', '💪 Eiweißreiche Gerichte stark bevorzugen']], p.prot || 'normal')}</label>
       <label class="f">Personen im Haushalt ${sel('persons', [1, 2, 3, 4, 5, 6].map(n => [n, n === 1 ? '1 Person' : `${n} Personen`]), p.persons || 1)}</label>
       <label class="f">Frühstück ${sel('breakfast', [['abwechslung', 'Abwechslungsreich'], ['gleich', 'Meist gleich (Mo–Fr)']], p.breakfast || 'abwechslung')}</label>
@@ -2213,6 +2274,8 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'recipe': openRecipe({ date: t.dataset.date, type: ty }); return;
+    case 'move': openMove(t.dataset.date, ty); return;
+    case 'moveTo': moveMeal(t.dataset.date, ty, Number(t.dataset.j), t.dataset.x); return;
     case 'recipeView': openRecipe({ id: t.dataset.id }); return;
     case 'choose': {
       const date = parse(modalCtx.date);
@@ -2492,7 +2555,7 @@ document.addEventListener('submit', e => {
     const p = {
       sex: fd.get('sex'), age: +fd.get('age'), height: +fd.get('height'), weight: +fd.get('weight'), goal: +fd.get('goal'),
       activity: +fd.get('activity'), rate: +fd.get('rate'), diet: fd.get('diet'), meals: +fd.get('meals'),
-      mealprep: Math.min(4, Number(fd.get('mealprep')) || 0), prot: fd.get('prot') || 'normal', protMin: Math.max(0, Math.min(300, Math.round(+fd.get('protMin') || 0))) || undefined, meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
+      mealprep: fd.get('mealprep') === 'mix' ? (fd.getAll('pd').map(Number).sort((a, b) => a - b).length ? fd.getAll('pd').map(Number).sort((a, b) => a - b) : 0) : Math.min(4, Number(fd.get('mealprep')) || 0), prot: fd.get('prot') || 'normal', protMin: Math.max(0, Math.min(300, Math.round(+fd.get('protMin') || 0))) || undefined, meat: fd.get('meat') || 'dge', persons: +fd.get('persons') || 1,
       breakfast: fd.get('breakfast') || 'abwechslung', breakfastId: fd.get('breakfastId') || 'f8', tm6: fd.get('tm6') === '1', quick: fd.get('quick') === '1', med: fd.get('med') === '1', tofu: fd.get('tofu') === '1', kids: fd.get('kids') === '1', name: String(fd.get('name') || '').replace(/[<>"&]/g, '').trim().slice(0, 30), cake: fd.get('cake') || 'zwei', trainDays: fd.getAll('td').map(Number), shopDays: fd.getAll('sd').map(Number),
       level: fd.get('level'), cardio: fd.get('cardio'), start: old ? old.start : iso(new Date()),
       pic: old ? old.pic : undefined, ks: fd.get('ks') || 'leo', ziel: fd.get('ziel') || 'ab',
@@ -2549,3 +2612,17 @@ function showUpdateBar() {
 }
 
 render();
+
+// Meal-Prep „Gemischt“: Kochtage ein-/ausblenden und Blöcke als Vorschau zeigen
+function prepPreview() {
+  const el = document.getElementById('prepprev'); if (!el) return;
+  const c = [...document.querySelectorAll('input[name=pd]:checked')].map(x => +x.value).sort((a, b) => a - b);
+  el.textContent = prepBlocks(c);
+}
+function prepBlocks(c) {
+  return c.length ? '→ ' + c.map((d, k) => { const len = Math.min(PREP_MAX, (k + 1 < c.length ? c[k + 1] : 7) - d); return len > 1 ? `${DAYS[d]}–${DAYS[d + len - 1]} (${len} Tage)` : `${DAYS[d]} (1 Tag)`; }).join(' · ') : 'Bitte mindestens einen Kochtag wählen.';
+}
+document.addEventListener('change', e => {
+  if (e.target.name === 'mealprep') { const el = document.getElementById('prepdays'); if (el) el.hidden = e.target.value !== 'mix'; prepPreview(); }
+  if (e.target.name === 'pd') prepPreview();
+});

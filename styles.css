@@ -1112,3 +1112,6 @@ html.light { --fig: #1d2521; --fig2: #9aa5a0; }
 .jhist { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 0; cursor: pointer; }
 .jhist:hover b { color: var(--accent); }
 @media (max-width: 420px) { .brmins { width: 100%; margin-left: 2.6rem; } .brcircle { width: 190px; height: 190px; } .brstage { height: 230px; } }
+.quote .qtext { text-wrap: balance; }
+@media (max-width: 420px) { .quote .qtext { font-size: .95rem; } .quote.qsmall .qtext { font-size: .9rem; } }
+.mvopt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; margin-top: 8px; padding: 10px 12px; }

@@ -38,7 +38,7 @@ function wxCard() {
   const L = S.profile.loc;
   if (!L) return `<div class="card wxcard"><b>🌤️ Wetter & Pollen</b> <span class="small muted">– für Tipps zum Training draußen und bei Heuschnupfen</span>
     <form id="locform" class="row" style="margin-top:8px"><input name="q" placeholder="Wohnort, z. B. München" maxlength="40" style="flex:1"><button class="btn">Suchen</button></form>
-    ${locHits ? locHits.map((h, i) => `<button class="btn" style="margin:6px 6px 0 0" data-wx="pick" data-i="${i}">📍 ${nfEsc(h.name)}${h.admin1 ? ', ' + nfEsc(h.admin1) : ''}</button>`).join('') || '<p class="small muted">Nichts gefunden.</p>' : ''}
+    ${locHits ? locHits.map((h, i) => `<button class="btn" style="margin:6px 6px 0 0" data-wx="pick" data-i="${i}">📍 ${nfEsc(h.name)}${h.admin1 ? ', ' + nfEsc(h.admin1) : ''}${h.country_code && h.country_code !== 'DE' ? ' (' + nfEsc(h.country_code) + ')' : ''}</button>`).join('') || '<p class="small muted">Nichts gefunden.</p>' : ''}
     <p class="small muted" style="margin-bottom:0">Der Ort wird nur an Open-Meteo gesendet (freier Wetterdienst, ohne Anmeldung) und bleibt auf deinem Gerät.</p></div>`;
   const c = wxData(); setTimeout(wxLoad, 300);
   if (!c || !c.d) return `<div class="card wxcard">🌤️ Wetter für ${nfEsc(L.n)} wird geladen …</div>`;
@@ -69,7 +69,16 @@ function pollenSettings() {
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'locform') return; e.preventDefault();
   const q = String(new FormData(e.target).get('q') || '').trim(); if (q.length < 2) return;
-  try { const j = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=de&format=json`).then(r => r.json()); locHits = j.results || []; }
+  // Postleitzahl: 5 Ziffern = Deutschland, 4 Ziffern = Österreich/Schweiz; bei Ortsnamen DACH zuerst
+  const geo = cc => fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10&language=de&format=json${cc ? '&countryCode=' + cc : ''}`).then(r => r.json()).then(j => j.results || []);
+  try {
+    const osm = cc => fetch(`https://nominatim.openstreetmap.org/search?postalcode=${q}&country=${cc}&format=json&addressdetails=1&limit=3`).then(r => r.json())
+      .then(a => a.map(x => ({ name: x.address.city || x.address.town || x.address.village || x.address.municipality || x.address.suburb || q, admin1: x.address.state || '', latitude: +x.lat, longitude: +x.lon, country_code: cc.toUpperCase() }))).catch(() => []);
+    if (/^\d{5}$/.test(q)) { locHits = await geo('DE'); if (!locHits.length) locHits = await osm('de'); }
+    else if (/^\d{4}$/.test(q)) { locHits = [...await geo('AT'), ...await geo('CH')]; if (!locHits.length) locHits = [...await osm('at'), ...await osm('ch')]; }
+    else { const rank = c => ({ DE: 0, AT: 1, CH: 2 })[c] ?? 3; locHits = (await geo()).sort((a, b) => rank(a.country_code) - rank(b.country_code)); }
+    locHits = locHits.slice(0, 6);
+  }
   catch (err) { locHits = []; toast('Keine Verbindung – bitte später nochmal.'); }
   keepRender();
 });
