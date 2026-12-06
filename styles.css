@@ -1115,3 +1115,30 @@ html.light { --fig: #1d2521; --fig2: #9aa5a0; }
 .quote .qtext { text-wrap: balance; }
 @media (max-width: 420px) { .quote .qtext { font-size: .95rem; } .quote.qsmall .qtext { font-size: .9rem; } }
 .mvopt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; margin-top: 8px; padding: 10px 12px; }
+.jmon { display: flex; gap: 6px; align-items: center; margin-top: 14px; }
+.jmon select { flex: 1; min-width: 0; }
+.jmon .btn:disabled { opacity: .35; cursor: default; }
+.brcircle.float { transform: scale(.7); animation: brfloat 10s ease-in-out infinite; }
+@keyframes brfloat { 50% { transform: scale(.95); box-shadow: 0 0 70px rgba(168, 238, 12, .5); } }
+.bgset { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.bgset input[type=range] { width: 100%; accent-color: var(--accent); }
+
+/* ---------- Video-Kurse ---------- */
+.vcrow { padding: 12px 0; border-top: 1px solid var(--line); }
+.vcard .vcrow:first-of-type { border-top: 0; }
+.vchead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.vchead .lic { font-size: 1.6rem; width: 2rem; text-align: center; flex: none; }
+.vchead .ltx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin-top: 10px; }
+.vgrid .btn { padding: 8px 0; }
+.vadd summary { cursor: pointer; padding: 8px 0; }
+.vtoday hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.vplayer { position: fixed; inset: 0; z-index: 2000; background: #000; display: flex; flex-direction: column; color: #fff; }
+.vptop, .vpbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
+.vpbar { padding-bottom: max(10px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
+.vpframe { flex: 1; position: relative; min-height: 0; }
+.vpframe iframe, .vpframe #ytp { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.vpwait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
+.vhow { background: var(--accent-soft); border-radius: 12px; padding: 4px 12px 10px; margin-bottom: 8px; }
+.vhow summary { cursor: pointer; padding: 6px 0; }
+.vsteps { margin: 4px 0 0; padding-left: 20px; } .vsteps li { margin: 6px 0; line-height: 1.45; } .vsteps ul { margin: 4px 0; padding-left: 18px; }

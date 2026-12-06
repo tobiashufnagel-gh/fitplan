@@ -990,6 +990,7 @@ function vHeute() {
   ${feast ? `<div class="card">${feastBox(t, false)}</div>` : ''}
   ${upcomingFeast ? `<div class="card info">🎉 <b>${feastOf(upcomingFeast).name}</b> ist ${(upcomingFeast - t) / 864e5 === 1 ? 'morgen' : 'übermorgen'} – an dem Tag ${feastOf(upcomingFeast).mode === 'tag' ? 'ist nichts geplant' : 'ist das Abendessen frei'}. Bis dahin einfach normal weiter nach Plan.</div>` : ''}
   ${mindTodayCard()}
+  ${vidTodayCard()}
   ${shopReminder()}
   ${wxCard()}
   ${[6, 0, 1].includes(today().getDay()) ? weekReviewCard() : ''}
@@ -1586,7 +1587,7 @@ function actsCard(wk) {
   return `<div class="card actcard"><h2>📝 Zusätzlich gemacht</h2>
     <p class="small muted">Spontanes Training, Volleyball, Schwimmen, Radtour … eintragen – zählt bei Bewegung, Kalorien und Erfolgen mit.</p>
     ${list.map(a => `<div class="actrow"><span class="aic">${WORKOUTS[a.type] ? WORKOUTS[a.type].icon : '🏅'}</span>
-      <span class="atx"><b>${WORKOUTS[a.type] ? WORKOUTS[a.type].n : a.type}</b><span class="small muted">${DAYS_LONG[wd(parse(a.d))]} ${dm(parse(a.d))} · ${a.min} Min. · ≈ ${num(actKcal(a, w))} kcal</span></span>
+      <span class="atx"><b>${WORKOUTS[a.type] ? WORKOUTS[a.type].n : a.type}</b>${a.note ? `<span class="small">📺 ${nfEsc(a.note)}</span>` : ''}<span class="small muted">${DAYS_LONG[wd(parse(a.d))]} ${dm(parse(a.d))} · ${a.min} Min. · ≈ ${num(actKcal(a, w))} kcal</span></span>
       <button class="btn icon danger" data-act="actDel" data-id="${a.id}" aria-label="Löschen">✕</button></div>`).join('')}
     <form id="actForm" class="actform">
       <select name="type">${types.map(([k, v]) => `<option value="${k}" ${k === 'volleyball' ? 'selected' : ''}>${v.icon} ${v.n}</option>`).join('')}</select>
@@ -1647,6 +1648,7 @@ function vTraining() {
       ${hasGuide(wo.type) ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week, wo, di)}</details>` : ''}
     </div>`;
   }).join('')}</div>
+  ${vidCard()}
   ${actsCard(week)}
   ${tlogCard()}`;
 }

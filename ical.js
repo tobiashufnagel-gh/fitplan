@@ -73,7 +73,8 @@ async function icsShareInbox() {
     const txt = await r.text(); await c.delete('inbox');
     if (/BEGIN:VCALENDAR/i.test(txt)) {
       if (S.profile && icsImportText(txt) && typeof go === 'function') go('arzt');
-    } else toast('📎 Geteilter Inhalt ist keine Kalenderdatei (.ics).');
+    } else if (typeof vidFromShare === 'function' && vidFromShare(txt)) { /* YouTube-Link → Video-Kurse */ }
+    else toast('📎 Geteilter Inhalt ist keine Kalenderdatei (.ics) und kein YouTube-Link.');
   } catch (err) { /* nichts geteilt */ }
 }
 
