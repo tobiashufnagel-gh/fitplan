@@ -153,7 +153,7 @@ async function photoPut(p) { const db = await photoDb(); return new Promise(res 
 async function photoDel(id) { const db = await photoDb(); return new Promise(res => { const tx = db.transaction('p', 'readwrite'); tx.objectStore('p').delete(id); tx.oncomplete = res; }); }
 async function renderPhotos() {
   const box = document.getElementById('photobox'); if (!box) return;
-  let ps = []; try { ps = await photoAll(); } catch (e) { box.innerHTML = '<p class="small muted">Fotos werden in diesem Browser nicht unterstützt.</p>'; return; }
+  let ps = []; try { ps = (await photoAll()).filter(p => !p.kind); } catch (e) { box.innerHTML = '<p class="small muted">Fotos werden in diesem Browser nicht unterstützt.</p>'; return; }
   if (!ps.length) { box.innerHTML = emptyBox('Noch keine Fotos', 'Das erste Foto ist dein „Vorher“ – du wirst es später lieben. 💪', '📸'); return; }
   const a = ps[0], b = ps.at(-1), wAt = d => { const w = [...S.weights].filter(x => x.d <= d).sort((x, y) => x.d.localeCompare(y.d)).at(-1); return w ? num(w.w, 1) + ' kg' : ''; };
   box.innerHTML = `${ps.length > 1 ? `<div class="compare"><figure><img src="${a.img}" alt="Vorher"><figcaption>Vorher · ${dm(parse(a.d))}${parse(a.d).getFullYear()}<br>${wAt(a.d)}</figcaption></figure>

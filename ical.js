@@ -82,13 +82,14 @@ const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/[,;]/g, m =>
 const icsD = d => d.replace(/-/g, '');
 const icsStamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
 function icsFold(l) { const o = []; while (l.length > 74) { o.push(l.slice(0, 74)); l = ' ' + l.slice(74); } o.push(l); return o.join('\r\n'); }
-function icsEvent({ uid, d, t, dur = 60, sum, loc, desc, alarms = [] }) {
+function icsEvent({ uid, d, t, dur = 60, sum, loc, desc, alarms = [], rrule }) {
   const L = ['BEGIN:VEVENT', `UID:${uid}@leo-app`, `DTSTAMP:${icsStamp()}`];
   if (t) {
     const [hh, mm] = t.split(':').map(Number), s = new Date(parse(d)); s.setHours(hh, mm); const e = new Date(s.getTime() + dur * 60000);
     const f = x => `${iso(x).replace(/-/g, '')}T${z(x.getHours())}${z(x.getMinutes())}00`;
     L.push(`DTSTART:${f(s)}`, `DTEND:${f(e)}`);
   } else L.push(`DTSTART;VALUE=DATE:${icsD(d)}`, `DTEND;VALUE=DATE:${icsD(iso(addDays(parse(d), 1)))}`);
+  if (rrule) L.push('RRULE:' + rrule);
   L.push(`SUMMARY:${icsEsc(sum)}`);
   if (loc) L.push(`LOCATION:${icsEsc(loc)}`);
   if (desc) L.push(`DESCRIPTION:${icsEsc(desc)}`);

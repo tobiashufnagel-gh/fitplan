@@ -1000,3 +1000,115 @@ html.light { --fig: #1d2521; --fig2: #9aa5a0; }
 .lifebars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; height: 90px; }
 .lifebars div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
 .lifebars i { display: block; width: 70%; min-height: 3px; background: var(--accent); border-radius: 6px 6px 2px 2px; }
+
+/* Notfall & Erste Hilfe */
+.nfcall { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.nfcall .btn { text-align: center; text-decoration: none; min-height: 52px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.nf112 { background: #d7263d !important; border-color: #d7263d !important; color: #fff !important; font-size: 1.15rem; }
+.nfseg { display: flex; flex-wrap: wrap; gap: 6px; } .nfseg .btn { flex: 1 1 22%; font-size: .85rem; padding: 8px 4px; }
+.nfnum { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.nfnum .btn { min-width: 132px; text-decoration: none; text-align: center; white-space: nowrap; }
+.nfnum > span { display: flex; flex-direction: column; min-width: 0; }
+.nfguide summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; font-size: 1.02rem; }
+.nfguide summary::-webkit-details-marker { display: none; }
+.nfguide .nfi { font-size: 1.6rem; }
+.nfguide[open] summary { margin-bottom: 8px; }
+.nfsign { background: var(--card2); border-radius: 10px; padding: 8px 10px; }
+.nfsteps { padding-left: 22px; } .nfsteps li { margin: 6px 0; line-height: 1.45; }
+.cprbox { margin-top: 10px; text-align: center; }
+.cprbeat { width: 130px; height: 130px; border-radius: 50%; margin: 0 auto 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(215, 38, 61, .15); border: 3px solid #d7263d; }
+.cprbeat b { font-size: 2.4rem; font-family: 'Montserrat', system-ui, sans-serif; }
+.cprbeat.pulse { animation: cprp .25s ease-out; } @keyframes cprp { from { transform: scale(1.12); background: rgba(215, 38, 61, .45); } to { transform: none; } }
+.icesum { background: rgba(215, 38, 61, .12); border: 1px solid rgba(215, 38, 61, .5); border-radius: 12px; padding: 10px; margin: 10px 0; line-height: 1.6; }
+.prepcard summary { cursor: pointer; } .preprow { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+/* Medikamente, Symptome, Befunde */
+.medrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.medrow .mt { font-family: 'Montserrat', system-ui, sans-serif; font-weight: 700; color: var(--accent); min-width: 48px; }
+.symrow { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
+.befgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 10px; }
+.befitem { margin: 0; background: var(--card2); border-radius: 12px; overflow: hidden; }
+.befitem img { width: 100%; height: 120px; object-fit: cover; cursor: zoom-in; display: block; }
+.befitem figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; }
+.befitem figcaption b { flex: 1 1 100%; font-size: .85rem; }
+@media print { .nfcall, .nfseg, #iceform .row { display: none !important; } }
+
+/* Wetter, Wochenrückblick, Protokoll */
+.wxdays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; text-align: center; }
+.wxdays div { display: flex; flex-direction: column; align-items: center; background: var(--card2); border-radius: 12px; padding: 6px; }
+.wxdays div > span:nth-child(2) { font-size: 1.5rem; }
+.wxpol { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.weekrev .wrpts { font-family: 'Montserrat', system-ui, sans-serif; font-size: 2rem; font-weight: 800; color: var(--accent); }
+.weekrev .wrpts small { font-size: .9rem; color: var(--muted); }
+.tlog { margin: 12px auto; max-width: 420px; text-align: left; background: var(--card2); border-radius: 12px; padding: 10px 12px; }
+.tlrow { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+.tlrow span { flex: 1; font-size: .9rem; } .tlrow input { width: 76px; }
+.tlline { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.tlline .ltx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.spark { width: 90px; height: 24px; flex: none; } .spark polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Notruf-Knöpfe einheitlich: Symbol, Nummer, Bezeichnung */
+.nfcall { grid-template-columns: repeat(3, 1fr) !important; }
+.nfcall .btn { flex-direction: column; gap: 2px; min-height: 84px !important; padding: 8px 4px; line-height: 1.1; }
+.nfcall .nfci { font-size: 1.35rem; }
+.nfcall b { font-family: 'Montserrat', system-ui, sans-serif; font-size: 1.25rem; font-weight: 800; }
+.nfcall small { font-size: .72rem; opacity: .85; font-weight: 500; }
+.nf112 b { font-size: 1.5rem; }
+/* Schritte im Notfall antippbar (Abhaken während man hilft) */
+.nfsteps li { cursor: pointer; border-radius: 8px; padding: 2px 4px; transition: opacity .2s; }
+.nfsteps li.done { opacity: .45; text-decoration: line-through; }
+.nfsteps li.done::marker { content: '✓  '; color: var(--accent); }
+
+.callgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.callscript { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--card2); }
+.callscript h3 { margin-top: 0; }
+
+
+.ctry { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ctry div { display: flex; flex-direction: column; background: var(--card2); border-radius: 10px; padding: 8px; }
+.ctry div > span:first-child { font-size: 1.3rem; }
+
+
+.nfloc .locbig { margin-top: 10px; padding: 12px; border-radius: 12px; background: rgba(215, 38, 61, .12); border: 1px solid rgba(215, 38, 61, .45); }
+.nfloc .locaddr { font-size: 1.15rem; font-weight: 700; margin-bottom: 4px; }
+.nfloc .loccoord { font-family: 'Montserrat', system-ui, sans-serif; font-size: 1.5rem; font-weight: 800; letter-spacing: .02em; }
+
+
+/* ---------- Achtsamkeit ---------- */
+.brrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.card.brrow { border-top: 1px solid var(--line); padding: 12px 14px; flex-wrap: nowrap; }
+.card > .brrow:first-of-type { border-top: 0; }
+.brrow .lic { font-size: 1.6rem; width: 2rem; text-align: center; flex: none; }
+.brrow .ltx { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
+.brmins { display: flex; gap: 6px; margin-left: auto; }
+.brmins .btn { padding: 6px 10px; min-width: 42px; }
+.brstage { position: relative; height: 260px; display: flex; align-items: center; justify-content: center; margin: 6px 0; }
+.brcircle { width: 220px; height: 220px; border-radius: 50%; transform: scale(.45);
+  background: radial-gradient(circle at 35% 30%, #c8f56a, #7cc417 55%, #3f8a12);
+  box-shadow: 0 0 40px rgba(168, 238, 12, .35); transition-property: transform, box-shadow; transition-timing-function: ease-in-out; transition-duration: 4s; }
+.brcircle.in { transform: scale(1); box-shadow: 0 0 70px rgba(168, 238, 12, .55); }
+.brcircle.out { transform: scale(.45); }
+.brcircle.hold { animation: brpulse 1.6s ease-in-out infinite; }
+@keyframes brpulse { 50% { box-shadow: 0 0 25px rgba(168, 238, 12, .25); } }
+.brlabel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; color: #0e2a05; text-shadow: 0 1px 2px rgba(255,255,255,.4); }
+.brlabel b { font-size: 1.25rem; } .brlabel span { font-size: 2rem; font-weight: 700; }
+.rxstep { font-size: 1.15rem; line-height: 1.5; text-align: center; padding: 22px 8px; min-height: 120px; display: flex; align-items: center; justify-content: center; }
+.quote { position: relative; padding: 16px 18px 12px 46px; background: linear-gradient(135deg, var(--accent-soft), var(--card)); }
+.quote .qmark { position: absolute; left: 12px; top: 0; font-size: 3.4rem; line-height: 1; color: var(--accent); opacity: .6; font-family: Georgia, serif; }
+.quote .qtext { margin: 0 0 6px; font-size: 1.05rem; font-style: italic; line-height: 1.45; }
+.quote .qauth { margin: 0; font-size: .82rem; color: var(--muted); text-align: right; }
+.quote.qsmall .qtext { font-size: .95rem; }
+.journal .jq { font-weight: 600; margin: 12px 0 4px; font-size: .92rem; }
+.journal summary.jq { cursor: pointer; margin-top: 14px; }
+.journal input:not([type]) , .journal input[name] { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.journal input[type=radio] { width: auto; }
+.moods { display: flex; gap: 6px; }
+.mood { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.mood span { font-size: 1.6rem; } .mood small { font-size: .72rem; color: var(--muted); }
+.mood.on { border-color: var(--accent); background: var(--accent-soft); }
+.moodbars { display: flex; gap: 3px; align-items: flex-end; height: 90px; margin: 8px 0 12px; }
+.moodbars > div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
+.moodbars i { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; }
+.moodbars span { font-size: .7rem; }
+.jhist { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 0; cursor: pointer; }
+.jhist:hover b { color: var(--accent); }
+@media (max-width: 420px) { .brmins { width: 100%; margin-left: 2.6rem; } .brcircle { width: 190px; height: 190px; } .brstage { height: 230px; } }

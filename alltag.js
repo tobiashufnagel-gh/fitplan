@@ -492,7 +492,7 @@ const LEO_HOWTO = 'voice/ingrid-anleitung-1.json';
 let howLoading = null, howLoaded = false;
 function loadHowto() {
   if (howLoaded || howLoading) return howLoading || Promise.resolve();
-  howLoading = (loadVoice() || Promise.resolve()).then(() => fetch(LEO_HOWTO)).then(r => r.ok ? r.json() : {}).then(j => { voiceClips = Object.assign(voiceClips || {}, j); howLoaded = true; }).catch(() => {}).finally(() => { howLoading = null; });
+  howLoading = (loadVoice() || Promise.resolve()).then(() => fetch(LEO_HOWTO)).then(r => { if (!r.ok) throw new Error('offline'); return r.json(); }).then(j => { voiceClips = Object.assign(voiceClips || {}, j); howLoaded = true; }).catch(() => {}).finally(() => { howLoading = null; });
   return howLoading;
 }
 async function readHowto(parts) { await loadHowto(); speak(parts); }

@@ -929,13 +929,17 @@ function vHeute() {
   <h1>${DAYS_LONG[i]}, ${dm(t)}</h1>
   ${feast ? `<div class="card">${feastBox(t, false)}</div>` : ''}
   ${upcomingFeast ? `<div class="card info">🎉 <b>${feastOf(upcomingFeast).name}</b> ist ${(upcomingFeast - t) / 864e5 === 1 ? 'morgen' : 'übermorgen'} – an dem Tag ${feastOf(upcomingFeast).mode === 'tag' ? 'ist nichts geplant' : 'ist das Abendessen frei'}. Bis dahin einfach normal weiter nach Plan.</div>` : ''}
+  ${mindTodayCard()}
   ${shopReminder()}
+  ${wxCard()}
+  ${[6, 0, 1].includes(today().getDay()) ? weekReviewCard() : ''}
   ${goalHints(lastW, c)}
   ${expiryCard()}
   ${proteinTip(t, c)}
   ${backupReminder()}
   ${cycTodayChip()}
   ${lifeTodayChip()}
+  ${medsTodayCard()}
   <div class="card">
     <div class="stats">
       ${stat(num(c.target) + ' kcal', 'Dein Tagesziel')}
@@ -1094,6 +1098,8 @@ function vEinkauf() {
       <button class="btn" data-act="print">🖨️ Drucken</button>
       <button class="btn" data-act="golager">🧊 Kühlschrank & Vorrat</button>
       <button class="btn" data-ics="einkauf">📅 Einkaufstage in Kalender</button>
+      <button class="btn" data-shopimg>🖼️ Als Bild</button>
+      <button class="btn" data-shoppdf>📄 Als PDF</button>
     </div>
     <p class="small muted" style="margin-bottom:0">Mengen für ${Math.round((e - s) / 864e5) + 1} Tage bis zum nächsten Einkauf${persons() > 1 ? ` für <b>${persons()} Personen</b>` : ''}, passend zu deinen Portionen. Tauschst du ein Gericht, nachdem du schon eingekauft hast, erscheint hier nur noch, was <b>zusätzlich</b> fehlt. Basics wie Salz, Pfeffer, Gewürze, Zitrone, Knoblauch, Essig und Sojasauce sind nicht aufgeführt.</p>
   </div>
@@ -1480,6 +1486,7 @@ function renderRunner() {
       ${RUN.steps.some(s => s.manual) ? `<p style="font-size:1.6rem;margin:6px 0">⏱ ${fmtClock((RUN.endedAt - RUN.startedAt) / 1000)}</p><p class="small muted">Deine Zeit${RUN.prevBest ? ` · Bestzeit bisher ${fmtClock(RUN.prevBest)}` : ''} – schlag sie beim nächsten Mal!</p>` : ''}
       <p class="muted small">Die Einheit ist als erledigt markiert. Trink etwas Wasser – und sei stolz auf dich! 💪</p>
       ${RUN.wo.type === 'leo' ? leoFeedback() : ''}
+      ${tlogForm(RUN.steps)}
       <button class="btn primary" data-act="runClose" style="min-height:52px;min-width:160px">Fertig</button></div>`;
     return;
   }
@@ -1580,7 +1587,8 @@ function vTraining() {
       ${hasGuide(wo.type) ? `<details><summary>Übungen anzeigen</summary>${exerciseTable(week, wo, di)}</details>` : ''}
     </div>`;
   }).join('')}</div>
-  ${actsCard(week)}`;
+  ${actsCard(week)}
+  ${tlogCard()}`;
 }
 
 function chart() {
@@ -1714,6 +1722,8 @@ function vFortschritt() {
     ${next.length ? `<p class="small muted" style="margin:10px 0 6px">Als Nächstes:</p><div class="nextlist">${next.map(a => `<div class="nexta"><span class="bi">${a.i}</span><div class="nb"><b>${a.n}</b><span class="small muted">${a.d}</span><div class="bar"><div style="width:${Math.round(a.prog * 100)}%"></div></div></div><span class="small nl">${a.left}</span></div>`).join('')}</div>` : ''}
     <div class="badges">${ach.map(a => `<div class="badge ${a.done ? 'on' : ''}" title="${a.d}"><span class="bi">${a.i}</span><span class="bn">${a.n}</span></div>`).join('')}</div>
   </div>
+  ${weekReviewCard()}
+  ${tlogCard()}
   ${suppStatsCard()}
   ${lifeStatsCard()}
   <div class="card linkcard" data-tab="gesundheit">❤️ <b>Gesundheit</b> <span class="small muted">– Bauchumfang, Schlaf, Schritte, Blutdruck, Blutwerte, Fotos ›</span></div>
@@ -1868,7 +1878,7 @@ Abnehmen</span></label>„Abnehmen“</span></label>
   <div class="${sx('packs')}">${S.profile ? packsCard() : ''}</div>
   <div class="${sx('feast')}">${S.profile ? vFeasts() : ''}</div>
   <div class="${sx('supp')}">${S.profile ? suppSettingsCard() : ''}</div>
-  <div class="${sx('health')}">${S.profile ? healthSettingsCard() : ''}</div>
+  <div class="${sx('health')}">${S.profile ? healthSettingsCard() + pollenSettings() : ''}</div>
   <div class="${sx('voice')}">${S.profile ? voiceCard() : ''}</div>
   <div class="card${sx('data')}"><h2>Daten & Backup</h2><div class="row">
     ${S.profile ? '<button class="btn" data-act="export">⬇️ Backup speichern</button>' : ''}
@@ -1879,7 +1889,10 @@ Abnehmen</span></label>„Abnehmen“</span></label>
 }
 
 /* ---------- Seiten aus dem ☰-Menü ---------- */
-const vGesundheit = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${healthStatsCards() || `<div class="card">Alle Gesundheitsdaten sind ausgeschaltet. <button class="btn" data-act="gosettings" data-k="health">Auswählen</button></div>`}`;
+const vGesundheit = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>
+  <button class="card lifechip" data-tab="notfall">🆘 <b>Notfall & Erste Hilfe</b> <span class="small muted">– Notfallpass, Wiederbelebung, Kinder, Krisenvorsorge ›</span></button>
+  ${healthStatsCards() || `<div class="card">Alle Gesundheitsdaten sind ausgeschaltet. <button class="btn" data-act="gosettings" data-k="health">Auswählen</button></div>`}
+  ${medsCard()}${symptomCard()}${befundeCard()}`;
 const vArzt = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${docsCard()}${vaccCard()}`;
 // Rezeptbuch zum Schmökern: Kacheln mit Foto, Suche, Filter, ⭐ direkt auf der Kachel
 const RB = { type: 'alle', q: '', fav: false, flt: '', theme: '', limit: 40 };
@@ -1958,12 +1971,14 @@ const genussTips = () => `<div class="card gtips"><h2>💡 Genießen ohne schlec
 const vFeste = () => `${vFeasts()}${genussCard()}${genussTips()}`;
 const vHaushalt = () => `${syncCard()}${myDevicesCard()}`;
 const VIEWS = { heute: vHeute, ernaehrung: vErnaehrung, einkauf: vEinkauf, training: vTraining, fortschritt: vFortschritt, zyklus: vZyklus, profil: vProfil,
-  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager(), lexikon: () => vLexikon(), lifestyle: () => vLifestyle() };
+  gesundheit: vGesundheit, arzt: vArzt, rezepte: vRezepte, feste: vFeste, haushalt: vHaushalt, lager: () => vLager(), lexikon: () => vLexikon(), lifestyle: () => vLifestyle(), notfall: () => vNotfall(), achtsam: () => vAchtsam() };
 // Untere Leiste: die täglichen Bereiche, jeweils mit eigener dezenter Farbe
 const TABS = [['heute', 'Heute', '🏠', '#a8ee0c'], ['ernaehrung', 'Essen', '🥗', '#a8ee0c'], ['einkauf', 'Einkauf', '🛒', '#a8ee0c'], ['training', 'Training', '💪', '#a8ee0c'], ['fortschritt', 'Verlauf', '📈', '#a8ee0c']];
 // ☰-Menü: seltener genutzte Bereiche (Platz für Erweiterungen)
 const DRAWER = [
+  ['achtsam', '🧘', 'Achtsamkeit', '#a8ee0c', () => true],
   ['zyklus', '🌸', 'Zyklus', '#e8789f', () => isWoman()],
+  ['notfall', '🆘', 'Notfall & Erste Hilfe', '#ff5d5d', () => true],
   ['gesundheit', '❤️', 'Gesundheit', '#a8ee0c', () => true],
   ['arzt', '🩺', 'Arzttermine & Impfungen', '#a8ee0c', () => true],
   ['lifestyle', '🌿', 'Lifestyle & Erholung', '#a8ee0c', () => true],
@@ -2485,6 +2500,7 @@ document.addEventListener('submit', e => {
       hiit: fd.get('hiit') === '1', pilates: fd.get('pil') === '1', athletik: fd.get('ath') === '1', mobil: fd.get('mob') === '1', trainTime: String(fd.get('ttime') || '18:00'), vbDays: fd.getAll('vb').map(Number), beachDays: fd.getAll('bv').map(Number), season: fd.get('season') !== '0',
     };
     if (!p.shopDays.length) p.shopDays = [5];
+    for (const k of ['loc', 'pollen', 'lifeGoal']) if (old && old[k] !== undefined && p[k] === undefined) p[k] = old[k]; // Einstellungen von anderen Seiten behalten
     if (p.ziel === 'ab' && p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
     S.profile = p;
     if (!S.weights.length || Math.abs(currentWeight() - p.weight) > 0.01) {

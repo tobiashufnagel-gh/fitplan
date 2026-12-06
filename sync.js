@@ -5,7 +5,7 @@
 //              .../bought/<Einkauf>/<Zutat> = Gramm (einzeln, damit gleichzeitiges Abhaken nichts überschreibt)
 //              .../members/<Geräte-ID> = JSON-Text {n: Name, t: Kalorienziel} – für die Portionen aller
 const SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
-const PARTS = ['hh', 'feasts', 'catOrder', 'packs', 'myRecipes', 'stockUse'];
+const PARTS = ['hh', 'feasts', 'catOrder', 'packs', 'myRecipes', 'stockUse', 'prep'];
 // Einzeln gespeichert (pro Eintrag), damit gleichzeitige Änderungen auf mehreren Handys nichts überschreiben
 const MAPS = ['fav', 'ban', 'kid', 'stock', 'shopExtra'];
 const encK = k => encodeURIComponent(k).replace(/\./g, '%2E'), decK = k => decodeURIComponent(k);
@@ -81,7 +81,7 @@ const schedulePush = () => { push(); pushMe(); };
 /* ---------- Persönlicher Abgleich zwischen den EIGENEN Geräten (Handy ↔ PC) ----------
    Liegt unter households/<persönlicher Code>/me/<Teil> (gleiche Firebase-Regeln wie der Haushalt).
    Die anderen Haushaltsmitglieder kennen diesen Code nicht und sehen die Daten daher nicht. */
-const ME_PARTS = ['me', 'weights', 'workouts', 'acts', 'supps', 'suppLog', 'health', 'cycle', 'snacks', 'best', 'life'];
+const ME_PARTS = ['me', 'weights', 'workouts', 'acts', 'supps', 'suppLog', 'health', 'cycle', 'snacks', 'best', 'life', 'ice', 'meds', 'medLog', 'symp', 'tlog', 'journal', 'mind'];
 const personal = { pid: localStorage.getItem('fitplan_personal'), status: 'off', last: {}, unsub: null };
 const MK = () => personal.pid || MID;
 const pref = p => state.api.ref(state.db, `households/${personal.pid}/me${p ? '/' + p : ''}`);
