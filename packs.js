@@ -33,10 +33,18 @@ function mergePack(code, pack) {
   for (const [k, v] of Object.entries(pack.fiber || {})) if (FIBER[k] == null) FIBER[k] = v;
   for (const k of pack.vegfruit || []) if (!VEGFRUIT.includes(k)) VEGFRUIT.push(k);
   for (const [k, v] of Object.entries(pack.group || {})) if (!GROUP[k]) GROUP[k] = v;
+  // Texte aus fremden Dateien entschärfen (kein HTML), Bilder nur als eingebettete Fotos
+  const txt = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/"/g, '“');
+  const name = txt(pack.name);
   for (const r of pack.recipes || []) {
-    if (RECIPES.some(x => x.id === r.id)) continue;
+    if (!r || typeof r.id !== 'string' || !Array.isArray(r.ing) || RECIPES.some(x => x.id === r.id)) continue;
     if (!r.ing.every(([k]) => ING[k])) continue; // unbekannte Zutat → Rezept überspringen
-    RECIPES.push(Object.assign({}, r, { pack: code, packName: pack.name }));
+    const c = Object.assign({}, r, { pack: code, packName: name, n: txt(r.n), id: r.id.replace(/[^\w-]/g, '') });
+    for (const k of ['src', 'note', 'hack']) if (c[k] != null) c[k] = txt(c[k]);
+    c.steps = (Array.isArray(r.steps) ? r.steps : []).map(txt);
+    c.min = Math.max(1, Math.min(600, +r.min || 20));
+    if (r.img && !(typeof r.img === 'string' && /^(data:image\/[a-z+]+;base64,|https:\/\/|images\/)[^"'<>\s]*$/.test(r.img))) delete c.img;
+    RECIPES.push(c);
   }
   installedPacks[code] = pack;
 }
@@ -49,7 +57,65 @@ function packCode() {
   const a = new Uint8Array(15); crypto.getRandomValues(a);
   return 'p' + Array.from(a, b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 }
-function validPack(p) { return p && typeof p === 'object' && Array.isArray(p.recipes) && p.recipes.length && p.name; }
+const packName = s => String(s || '').replace(/<[^>]*>/g, '').replace(/[<>"&]/g, '').trim().slice(0, 60) || 'Rezeptpaket';
+function validPack(p) { return p && typeof p === 'object' && Array.isArray(p.recipes) && (p.recipes.length || (Array.isArray(p.fav) && p.fav.length)) && p.name; }
+
+/* ---------- Eigene Rezepte & Favoriten exportieren (als Paket-Datei, die andere Leo-Nutzer importieren können) ---------- */
+// Rezepte aus gekauften Kochbüchern (Pakete) werden bewusst NICHT exportiert – nur selbst angelegte Rezepte
+// und Favoriten aus Leos eigener Sammlung (die hat jede Leo-App ohnehin, exportiert wird dort nur die Markierung).
+function exportStats() {
+  const mine = (S.myRecipes || []).filter(r => r && r.id);
+  const favIds = Object.keys(S.fav || {}).filter(id => S.fav[id]);
+  const favOk = favIds.filter(id => { const r = RECIPES.find(x => x.id === id); return r && !r.pack && !r.mine; });
+  return { mine, favOk, favSkip: favIds.filter(id => { const r = RECIPES.find(x => x.id === id); return r && r.pack; }).length };
+}
+function openExport() {
+  const s = exportStats();
+  if (!s.mine.length && !s.favOk.length) { alert('Du hast noch keine eigenen Rezepte oder Favoriten zum Exportieren.\n\nEigene Rezepte legst du im Essensplan bzw. Rezeptbuch über „＋ Eigenes Rezept“ an, Favoriten mit ⭐.'); return; }
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">📤 Rezepte exportieren</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <p class="small muted">Leo erstellt eine Datei, die du z. B. per WhatsApp oder Mail weitergeben kannst. Andere importieren sie unter ⚙️ Einstellungen → 📚 Rezeptpakete → „📥 Paket-Datei importieren“ – bei ihnen wird dabei nichts überschrieben.</p>
+    <form id="expForm">
+      <label class="tgl"><input type="checkbox" name="mine" ${s.mine.length ? 'checked' : 'disabled'}><span class="tsw"></span><span class="tlb"><b>🏠 Eigene Rezepte (${s.mine.length})</b><span>mit Zutaten, Zubereitung und Foto</span></span></label>
+      <label class="tgl"><input type="checkbox" name="fav" ${s.favOk.length ? 'checked' : 'disabled'}><span class="tsw"></span><span class="tlb"><b>⭐ Favoriten (${s.favOk.length})</b><span>werden beim Empfänger als Favoriten markiert</span></span></label>
+      ${s.favSkip ? `<p class="small muted">${s.favSkip} Favorit(en) aus gekauften Kochbüchern bleiben privat und werden nicht exportiert.</p>` : ''}
+      <label class="f" style="margin-top:10px">Name der Sammlung<input name="n" maxlength="50" value="${String('Rezepte von ' + ((S.profile && S.profile.name) || 'Leo')).replace(/"/g, '')}"></label>
+      <div class="row" style="margin-top:12px"><button class="btn primary">📤 Datei erstellen</button></div>
+    </form></div>`;
+  $('#modal').classList.remove('hidden'); document.body.classList.add('noscroll');
+}
+async function doExport(fd) {
+  const s = exportStats(), recipes = fd.get('mine') ? s.mine.map(r => JSON.parse(JSON.stringify(r))) : [], fav = fd.get('fav') ? s.favOk : [];
+  if (fd.get('mine') && fd.get('fav')) for (const r of recipes) if (S.fav[r.id]) fav.push(r.id); // eigene Favoriten bleiben Favoriten
+  if (!recipes.length && !fav.length) { alert('Bitte mindestens eins auswählen.'); return; }
+  const ing = {};
+  for (const r of recipes) for (const [k] of r.ing) if (ING[k]) ing[k] = ING[k]; // Nährwerte der Zutaten mitgeben, falls der Empfänger sie nicht kennt
+  const group = {}; for (const k in ing) if (GROUP[k]) group[k] = GROUP[k];
+  const name = String(fd.get('n') || 'Meine Rezepte').replace(/[<>"&]/g, '').trim().slice(0, 50) || 'Meine Rezepte';
+  const pack = { name, kind: 'leo-export', created: iso(new Date()), recipes, fav, ing, group };
+  const fn = `leo-rezepte-${iso(new Date())}.json`, blob = new Blob([JSON.stringify(pack)], { type: 'application/json' });
+  const file = new File([blob], fn, { type: 'application/json' });
+  closeModal();
+  const msg = `📤 ${recipes.length ? recipes.length + ' Rezepte' : ''}${recipes.length && fav.length ? ' und ' : ''}${fav.length ? fav.length + ' Favoriten' : ''} exportiert.`;
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); toast(msg); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500); toast(msg);
+}
+// Favoriten aus einer Export-Datei übernehmen (nur Rezepte, die es hier gibt)
+function applyImportedFavs(pack) {
+  const ids = (Array.isArray(pack.fav) ? pack.fav : []).filter(id => typeof id === 'string' && RECIPES.some(r => r.id === id) && !S.fav[id]);
+  if (!ids.length) return 0;
+  if (!confirm(`${ids.length} Favorit(en) aus „${pack.name}“ auch bei dir als ⭐ Favorit markieren?\n\nFavoriten gelten für den ganzen Haushalt und werden öfter eingeplant.`)) return 0;
+  for (const id of ids) S.fav[id] = true;
+  return ids.length;
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'expForm') return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  doExport(new FormData(e.target));
+}, true);
 
 // Beim Start: lokal gespeicherte Pakete laden, dann fehlende aus Firebase nachladen
 async function initPacks() {
@@ -82,6 +148,13 @@ async function importPackFile(file) {
   let pack;
   try { pack = JSON.parse(await file.text()); } catch (e) { alert('Die Datei ist kein gültiges Rezeptpaket.'); return; }
   if (!validPack(pack)) { alert('Die Datei ist kein gültiges Rezeptpaket.'); return; }
+  pack.name = packName(pack.name);
+  // Nur Favoriten (keine neuen Rezepte): kein Paket anlegen, nur die Sterne setzen
+  if (!pack.recipes.length) {
+    const n = applyImportedFavs(pack);
+    if (n) { save(); render(); toast(`⭐ ${n} Favoriten übernommen.`); } else toast('Keine neuen Favoriten – alle sind schon markiert oder hier nicht vorhanden.');
+    return;
+  }
   const code = packCode();
   const live = window.FPSync && window.FPSync.status === 'live';
   if (live) {
@@ -93,6 +166,7 @@ async function importPackFile(file) {
   S.packs = (S.packs || []).concat({ code, name: pack.name, count: pack.recipes.length, shared: live });
   save(); render();
   toast(`📚 ${pack.recipes.length} Rezepte aus „${pack.name}“ ${live ? 'für den ganzen Haushalt' : 'auf diesem Gerät'} hinzugefügt.`);
+  if (applyImportedFavs(pack)) { save(); render(); }
   offerReplan();
 }
 // Nach dem Import: Essensplan ab morgen neu würfeln, damit die neuen Rezepte gleich vorkommen
@@ -114,6 +188,7 @@ async function addPackByCode(code) {
   toast('⏳ Rezeptpaket wird geladen …');
   const pack = await window.FPSync.fetchPack(code).catch(() => null);
   if (!validPack(pack)) { alert('Unter diesem Code wurde kein Rezeptpaket gefunden.'); return; }
+  pack.name = packName(pack.name);
   await idbPut(code, pack); mergePack(code, pack);
   S.packs = (S.packs || []).concat({ code, name: pack.name, count: pack.recipes.length, shared: true });
   save(); render();
@@ -136,12 +211,14 @@ function packsCard() {
   const list = S.packs || [];
   return `<div class="card"><h2>📚 Private Rezeptpakete</h2>
     <p class="small muted">Für gekaufte Rezepte (z. B. Doc Felix). Sie liegen nur in eurem Haushalt bzw. eurer Firebase-Datenbank – nicht öffentlich.</p>
-    ${list.length ? list.map(p => `<div class="rlist"><span class="rn"><b>${p.name}</b> <span class="muted small">· ${p.count} Rezepte${installedPacks[p.code] ? '' : ' · ⏳ wird geladen'}</span></span>
+    ${list.length ? list.map(p => `<div class="rlist"><span class="rn"><b>${packName(p.name)}</b> <span class="muted small">· ${p.count} Rezepte${installedPacks[p.code] ? '' : ' · ⏳ wird geladen'}</span></span>
       ${p.shared ? `<button class="btn icon" data-act="packShare" data-k="${p.code}" title="Paket-Code teilen">📤</button>` : ''}
       <button class="btn icon danger" data-act="packDel" data-k="${p.code}" title="Entfernen">✕</button></div>`).join('') : '<p class="small muted">Noch keine Pakete installiert.</p>'}
     <div class="row" style="margin-top:10px">
       <label class="btn">📥 Paket-Datei importieren<input type="file" id="packFile" accept=".json,application/json" hidden></label>
+      <button class="btn" data-act="recExport">📤 Meine Rezepte & Favoriten exportieren</button>
     </div>
+    <p class="small muted">📤 Export: deine eigenen Rezepte und ⭐ Favoriten als Datei zum Weitergeben – z. B. an Freunde, die auch Leo nutzen. Gekaufte Kochbuch-Rezepte bleiben dabei privat.</p>
     <form id="packForm" class="row" style="margin-top:8px">
       <input type="text" name="code" placeholder="Paket-Code einer anderen Familie" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;min-width:200px" required>
       <button class="btn">Hinzufügen</button>
@@ -158,9 +235,10 @@ document.addEventListener('submit', e => {
   addPackByCode(code);
 }, true);
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act="packShare"],[data-act="packDel"]');
+  const t = e.target.closest('[data-act="packShare"],[data-act="packDel"],[data-act="recExport"]');
   if (!t) return;
   e.stopImmediatePropagation();
+  if (t.dataset.act === 'recExport') { openExport(); return; }
   const p = (S.packs || []).find(x => x.code === t.dataset.k);
   if (t.dataset.act === 'packDel') {
     if (confirm(`Rezeptpaket „${p.name}“ entfernen? Die Gerichte verschwinden aus allen künftigen Plänen.`)) removePack(p.code);

@@ -7,7 +7,7 @@
 const SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
 const PARTS = ['hh', 'feasts', 'catOrder', 'packs', 'myRecipes', 'stockUse', 'prep'];
 // Einzeln gespeichert (pro Eintrag), damit gleichzeitige Änderungen auf mehreren Handys nichts überschreiben
-const MAPS = ['fav', 'ban', 'kid', 'stock', 'shopExtra'];
+const MAPS = ['fav', 'ban', 'kid', 'dg', 'stock', 'shopExtra'];
 const encK = k => encodeURIComponent(k).replace(/\./g, '%2E'), decK = k => decodeURIComponent(k);
 function toMap(p, v) {
   const o = {};
@@ -20,7 +20,7 @@ function fromMap(p, m) {
   if (p === 'shopExtra') return items.map(x => x[1]).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return Object.fromEntries(items);
 }
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'dg', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot'];
 const KEY = 'fitplan_household';
 let MID = localStorage.getItem('fitplan_member');
 if (!MID) { MID = 'm' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join(''); localStorage.setItem('fitplan_member', MID); }
