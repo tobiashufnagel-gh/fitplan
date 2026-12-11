@@ -54,7 +54,7 @@ const RATES = [[0.25, '0,25 kg/Woche – sanft'], [0.5, '0,5 kg/Woche – empfoh
 /* ---------- Speicher ---------- */
 const blank = () => ({ profile: null, meals: {}, workouts: {}, weights: [], bought: {}, fav: {}, ban: {}, catOrder: null, feasts: [], packs: [], myRecipes: [], hh: null, kid: {}, dg: {}, shopExtra: [] });
 // Diese Einstellungen gelten für den ganzen Haushalt (werden geteilt); alles andere im Profil ist persönlich
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'dg', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'dg', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot', 'srcOff', 'planStart'];
 // Haushalts-Einstellung ändern: im eigenen Profil und im geteilten Teil
 const setHH = (k, v) => { if (S.profile) S.profile[k] = v; S.hh = Object.assign(S.hh || {}, { [k]: v }); };
 const pickHH = p => { const o = {}; for (const k of HH_KEYS) if (p && p[k] !== undefined) o[k] = p[k]; return o; };
@@ -274,7 +274,11 @@ function feastOf(d) {
   return (S.feasts || []).find(f => f.yearly ? f.d.slice(5) === s.slice(5) : f.d === s) || null;
 }
 // Welche Mahlzeiten an diesem Tag geplant werden (Genusstag: keine bzw. ohne Abendessen)
+// Plan-Start (z. B. „ab Freitag neu beginnen“): Tage davor zählen nicht – kein Essen, kein Einkauf, keine Bilanz
+const planStart = () => (S.profile && S.profile.planStart) || (S.hh && S.hh.planStart) || '';
+const beforeStart = d => { const p = planStart(); return !!p && iso(d) < p; };
 function slotsFor(d) {
+  if (beforeStart(d)) return [];
   const f = feastOf(d);
   // Kuchentag: Der Kuchen kommt als Snack dazu (auch wenn sonst kein Snack geplant ist)
   const wkPlan = S.meals[weekKey(d)], day = wkPlan && wkPlan.days[wd(d)];
@@ -327,7 +331,7 @@ function weekBalance(wk) {
   for (let i = 0; i < 7; i++) {
     const d = addDays(parse(wk), i), n = dayNutrition(d, t);
     o.fleisch += n.fleisch; o.fisch += n.fisch; o.huelsen += n.huelsen;
-    if (!feastOf(d)) { o.full++; o.k += n.k; o.p += n.p; o.b += n.b; o.vf += n.vf; }
+    if (!feastOf(d) && !beforeStart(d)) { o.full++; o.k += n.k; o.p += n.p; o.b += n.b; o.vf += n.vf; }
   }
   for (const k of ['k', 'p', 'b', 'vf']) o[k] = o.full ? o[k] / o.full : 0;
   return o;
@@ -335,10 +339,18 @@ function weekBalance(wk) {
 
 /* ---------- Ernährungsplan ---------- */
 // Rezepte, die zur Ernährungsweise passen und nicht ausgeschlossen sind
+// Rezeptlisten (Quellen): Leo-Grundrezepte, eigene Rezepte und je Kochbuch/Paket eine Liste.
+// Abgeschaltete Listen (S.hh.srcOff, im Haushalt geteilt) werden nicht eingeplant – außer es gäbe sonst zu wenig Auswahl.
+const listKey = r => r.mine ? '🏠 Eigene Rezepte' : !r.pack ? '🐆 Leo-Grundrezepte' : srcLabel(r);
+const srcOff = () => (S.profile && S.profile.srcOff) || (S.hh && S.hh.srcOff) || [];
+const srcIsOff = r => { const o = srcOff(); return o.length > 0 && o.includes(listKey(r)); };
+const SRC_MIN = 6; // so viele Rezepte pro Mahlzeit braucht ein abwechslungsreicher Plan mindestens
 function pool(type) {
   const all = RECIPES.filter(r => r.t === type && !r.cake && (S.profile.diet !== 'veg' || r.veg));
   const ok = all.filter(r => !S.ban[r.id] && (S.profile.tofu || !hasTofu(r)));
-  return ok.length ? ok : all;
+  const on = ok.filter(r => !srcIsOff(r));
+  if (on.length >= SRC_MIN) return on;
+  return ok.length ? ok : all; // zu wenig in den gewählten Listen: andere bleiben (selten) dabei, siehe pickBalanced
 }
 // Kinderfreundlich: bekannte Kinder-Lieblinge bzw. überwiegend „milde“ Zutaten, nichts Scharfes/Exotisches.
 // Automatische Einschätzung, im Rezept per Knopf korrigierbar (S.kid, im Haushalt geteilt).
@@ -386,6 +398,7 @@ function pickBalanced(type, avoid, st, target, mult = 1) {
   const w = c.map(r => {
     const s = mealStats(r, factorFor(r, type, target));
     let x = S.fav[r.id] ? 8 : 1; // Favoriten deutlich bevorzugen (bei > 400 Rezepten sonst kaum spürbar)
+    if (srcIsOff(r)) x *= 0.1;   // abgeschaltete Rezeptliste: nur als Lückenfüller
     if (s.fisch) x *= st.fisch < 1 ? 4 : st.fisch < FISH_TARGET ? 2 : S.fav[r.id] ? 0.6 : 0.1; // Fisch-Favoriten dürfen auch mal öfter
     if (s.huelsen && st.huelsen < LEG_TARGET) x *= 2.5;
     if (isTM(r) && (st.tm || 0) < TM_MIN) x *= 4; // Thermomix-Rezepte bevorzugen, bis 4 erreicht sind
@@ -603,11 +616,12 @@ function shopDays() {
   const s = (S.profile.shopDays || [5]).map(Number);
   return s.length ? s : [5];
 }
-const isShopDay = d => shopDays().includes(wd(d));
+const isShopDay = d => shopDays().includes(wd(d)) || iso(d) === planStart(); // am Starttag beginnt ein neuer Einkauf
 function periodStart(d) { for (let i = 0; i < 7; i++) { const x = addDays(d, -i); if (isShopDay(x)) return x; } return d; }
 function periodEnd(start) { for (let i = 1; i <= 7; i++) { const x = addDays(start, i); if (isShopDay(x)) return addDays(x, -1); } return addDays(start, 6); }
 // Der nächste anstehende Einkauf (heute, falls heute Einkaufstag ist)
-function upcomingPeriod() { for (let i = 0; i < 7; i++) { const x = addDays(today(), i); if (isShopDay(x)) return iso(x); } return iso(today()); }
+function upcomingPeriod() { const p = planStart(); if (p && p > iso(today())) return p; // Plan startet später: dessen Einkauf zuerst zeigen
+  for (let i = 0; i < 7; i++) { const x = addDays(today(), i); if (isShopDay(x)) return iso(x); } return iso(today()); }
 const runningPeriod = () => iso(periodStart(today()));
 
 // Benötigte Mengen (gerundet) für einen Einkaufszeitraum
@@ -1035,8 +1049,9 @@ function vHeute() {
       <h2>🍽️ Heute essen</h2>
       <div class="row spread small"><span>Gegessen: <b>${num(eatenK)}</b> / ${num(c.target)} kcal</span><span>Eiweiß: ${num(eatenP)} / ${c.protein} g</span></div>
       ${bar(eatenK, c.target)}
-      <div style="margin-top:8px">${slots.length ? slots.map(mt => mealRow(t, mt, c.target, true)).join('') : '<p>🎉 Heute ist nichts geplant – genieß den Tag!</p>'}</div>
+      <div style="margin-top:8px">${slots.length ? slots.map(mt => mealRow(t, mt, c.target, true)).join('') : beforeStart(t) ? `<p>🚀 Dein Plan startet am <b>${DAYS_LONG[wd(parse(planStart()))]}, ${dm(parse(planStart()))}</b> – bis dahin zählt hier noch nichts.</p>` : '<p>🎉 Heute ist nichts geplant – genieß den Tag!</p>'}</div>
       ${snackBlock(iso(t))}
+      <div class="row no-print" style="margin-top:8px"><button class="btn" data-act="insOpen" data-date="${iso(t)}">➕ Gericht spontan einschieben</button><button class="btn" data-act="startOpen">🚀 Plan neu beginnen</button></div>
       <p class="small muted">Abhaken, wenn gegessen. 🔄 wechselt zum nächsten Gericht, Antippen zeigt Rezept & Auswahl. Viel Wasser trinken (ca. 2–3 Liter).</p>
     </div>
     <div class="card">
@@ -1073,6 +1088,7 @@ function vErnaehrung() {
       <div class="row spread"><h2>${DAYS_LONG[di]} <span class="muted small">${dm(date)}</span> ${isShopDay(date) ? '<span class="tag">🛒 Einkauf</span>' : ''} ${f ? `<span class="tag fest">🎉 ${f.name}</span>` : ''}</h2>
       ${slots.length ? `<span class="small muted">${num(dn.k)} kcal · ${num(dn.p)} g Eiweiß · 🌾 ${num(dn.b)} g · 🥦 ${num(dn.vf)} g</span>` : ''}</div>
       ${slots.map(mt => mealRow(date, mt, c.target, false)).join('')}
+      ${beforeStart(date) ? `<p class="small muted">⏸️ Noch nicht im Plan – es geht am ${DAYS[wd(parse(planStart()))]} ${dm(parse(planStart()))} los. Zählt nicht für Einkauf und Bilanz.</p>` : ''}
       ${f ? feastBox(date, true) : ''}
     </div>`;
   }).join('');
@@ -1085,6 +1101,8 @@ function vErnaehrung() {
     <p class="small muted">🔄 = nächstes Gericht · Gericht antippen = Rezept, Auswahlliste, ⭐ Favorit, 🚫 ausschließen · 🥩 Fleisch 🐟 Fisch 🫘 Hülsenfrüchte 🌱 vegetarisch. Die Einkaufsliste aktualisiert sich bei jedem Wechsel.</p>
     <div class="row">
       <button class="btn" data-act="regenMeals">🎲 Woche neu würfeln</button>
+      <button class="btn" data-act="startOpen">🚀 Plan neu beginnen</button>
+      <button class="btn" data-act="insOpen" data-date="${iso(today())}">➕ Gericht einschieben</button>
       <button class="btn" data-act="tab" data-p="einkauf">🛒 Einkaufsliste</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
     </div>
@@ -1174,6 +1192,7 @@ function vEinkauf() {
       <button class="btn primary" data-act="share">📤 Liste teilen</button>
       <button class="btn ${sortMode ? 'on' : ''}" data-act="sortMode">↕️ Reihenfolge</button>
       <button class="btn" data-act="gotoPlan" data-p="${period}">🥗 Gerichte ansehen</button>
+      <button class="btn" data-act="startOpen">🚀 Plan neu beginnen</button>
       <button class="btn" data-act="shopReset">Häkchen zurücksetzen</button>
       <button class="btn" data-act="print">🖨️ Drucken</button>
       <button class="btn" data-act="golager">🧊 Kühlschrank & Vorrat</button>
@@ -1966,7 +1985,7 @@ function vProfil() {
   </form>
   <div class="card note${sx('me')}" style="margin-top:14px">⚠️ Alle Werte sind Richtwerte und ersetzen keine ärztliche Beratung. Bei einem BMI über 35, Gelenk-, Herz-Kreislauf-Problemen, Diabetes oder Medikamenten bitte vor dem Trainingsstart kurz mit dem Hausarzt sprechen.</div>
   <div class="${sx('share')}">${syncCard()}${myDevicesCard()}</div>
-  <div class="${sx('packs')}">${S.profile ? packsCard() : ''}</div>
+  <div class="${sx('packs')}">${S.profile ? srcCard() + packsCard() : ''}</div>
   <div class="${sx('feast')}">${S.profile ? vFeasts() : ''}</div>
   <div class="${sx('supp')}">${S.profile ? suppSettingsCard() : ''}</div>
   <div class="${sx('health')}">${S.profile ? healthSettingsCard() + pollenSettings() : ''}</div>
@@ -1986,7 +2005,7 @@ const vGesundheit = () => `<p class="small muted" style="margin-top:-6px">Persö
   ${medsCard()}${symptomCard()}${befundeCard()}`;
 const vArzt = () => `<p class="small muted" style="margin-top:-6px">Persönlich – nur auf deinen eigenen Geräten.</p>${docsCard()}${vaccCard()}`;
 // Rezeptbuch zum Schmökern: Kacheln mit Foto, Suche, Filter, ⭐ direkt auf der Kachel
-const RB = { type: 'alle', q: '', fav: false, flt: '', theme: '', limit: 40 };
+const RB = { type: 'alle', q: '', fav: false, flt: '', src: '', theme: '', limit: 40 };
 const hasIng = (r, keys) => r.ing.some(([k]) => keys.includes(k));
 const RB_THEMES = [
   ['pasta', '🍝 Pasta', r => /nudel|pasta|spaghetti|lasagne|penne|makkaroni|gnocchi|tagliatelle|linguine/i.test(r.n) || hasIng(r, ['nudeln', 'vknudeln', 'lasagne'])],
@@ -2008,6 +2027,7 @@ function rbList() {
     if (S.profile.diet === 'veg' && !r.veg) return false;
     if (RB.type === 'kuchen' ? !r.cake : RB.type !== 'alle' && (r.t !== RB.type || r.cake)) return false;
     if (RB.fav && !S.fav[r.id]) return false;
+    if (RB.src && listKey(r) !== RB.src) return false;
     if (RB.theme && !RB_THEMES.find(t => t[0] === RB.theme)[2](r)) return false;
     if (RB.flt === 'ban' ? !S.ban[r.id] : S.ban[r.id] && RB.flt !== '') return false;
     if (RB.flt && RB.flt !== 'ban' && !({ healthy: r.healthy, quick: isQuick(r), tm: TM_STEPS[r.id], dg: isDG(r), med: isMed(r), kid: isKid(r), veg: r.veg })[RB.flt]) return false;
@@ -2031,12 +2051,23 @@ const vRezepte = () => `<div class="card rbbar">
     <div class="chips rbchips rbthemes"><button class="chipbtn ${!RB.theme ? 'on' : ''}" data-act="rbtheme" data-k="">✨ Alle Themen</button>${RB_THEMES.map(([k, l]) => `<button class="chipbtn ${RB.theme === k ? 'on' : ''}" data-act="rbtheme" data-k="${k}">${l}</button>`).join('')}</div>
     <div class="row" style="gap:8px;margin-top:8px"><select id="rbflt" style="flex:1">${RB_FLT.map(([k, l]) => `<option value="${k}" ${RB.flt === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn ${RB.fav ? 'on' : ''}" data-act="rbfav">⭐ Nur Favoriten</button></div>
+    ${rbSrcSelect()}
     <div class="row" style="margin-top:8px"><button class="btn primary" data-act="myNew">＋ Eigenes Rezept anlegen</button></div>
   </div>
   <p class="small muted">⭐ Favoriten werden <b>deutlich öfter</b> eingeplant (ein paar Favoriten → fast jede Woche einer), 🚫 ausgeschlossene gar nicht mehr. Antippen öffnet das Rezept. Neu gesetzte Favoriten wirken ab der nächsten neu gewürfelten Woche.</p>
   <div id="rbgrid">${rbGrid()}</div>`;
 document.addEventListener('input', e => { if (e.target.id === 'rbq') { RB.q = e.target.value; RB.limit = 40; $('#rbgrid').innerHTML = rbGrid(); } });
-document.addEventListener('change', e => { if (e.target.id === 'rbflt') { RB.flt = e.target.value; RB.limit = 40; $('#rbgrid').innerHTML = rbGrid(); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'rbflt') { RB.flt = e.target.value; RB.limit = 40; $('#rbgrid').innerHTML = rbGrid(); }
+  if (e.target.id === 'rbsrc') { RB.src = e.target.value; RB.limit = 40; $('#rbgrid').innerHTML = rbGrid(); }
+});
+// Auswahl „Rezeptliste“ im Rezeptbuch (nur wenn es mehr als eine Liste gibt)
+function rbSrcSelect() {
+  const ls = [...new Set(RECIPES.map(listKey))].sort((a, b) => a.localeCompare(b, 'de'));
+  if (ls.length < 2) return '';
+  const esc = s => s.replace(/"/g, '&quot;');
+  return `<select id="rbsrc" style="width:100%;margin-top:8px" aria-label="Rezeptliste"><option value="">📚 Alle Rezeptlisten</option>${ls.map(l => `<option value="${esc(l)}" ${RB.src === l ? 'selected' : ''}>${l} (${RECIPES.filter(r => listKey(r) === l).length})</option>`).join('')}</select>`;
+}
 // Genuss-Seite: eingetragene Feste + Genuss-Rezepte zum Stöbern + Tipps
 let gFilter = 'alle';
 const G_CATS = [['alle', '✨ Alle'], ['pizza', '🍕 Pizza & Flammkuchen', /pizza|flammkuchen/i], ['burger', '🍔 Burger & Co.', /burger|sandwich|pulled|hot ?dog|toast/i],
@@ -2171,7 +2202,8 @@ function openRecipe(ctx) {
     ${S.profile && S.profile.dg && isDG(r) ? `<details class="dgtip"><summary><b>♨️ Im Dampfgarer zubereiten</b></summary><p class="small">${DG_TIP}</p></details>` : ''}
     ${r.hack ? `<div class="hack"><b>${/doc felix/i.test(r.src || '') ? '🩺 Health-Hack' : '💡 Tipp & Wissen'}</b><p>${r.hack}</p></div>` : ''}
     <div class="row" style="margin-top:12px">
-      ${ctx.date ? `<button class="btn" data-act="skip" data-date="${ctx.date}" data-t="${type}">🍴 Auswärts / entfällt</button>` : ''}
+      ${ctx.date ? `<button class="btn" data-act="skip" data-date="${ctx.date}" data-t="${type}">🍴 Auswärts / entfällt</button>
+      <button class="btn" data-act="insOpen" data-date="${ctx.date}" data-t="${type}">➕ Anderes Gericht einschieben</button>` : ''}
       <button class="btn ${S.fav[r.id] ? 'on' : ''}" data-act="fav" data-id="${r.id}">⭐ ${S.fav[r.id] ? 'Favorit' : 'Als Favorit'}</button>
       <button class="btn ${S.ban[r.id] ? 'on' : ''}" data-act="ban" data-id="${r.id}">🚫 ${S.ban[r.id] ? 'Ausgeschlossen' : 'Nicht mehr vorschlagen'}</button>
       ${S.profile && S.profile.kids ? `<button class="btn ${isKid(r) ? 'on' : ''}" data-act="kidToggle" data-id="${r.id}" title="Einschätzung korrigieren">🧒 ${isKid(r) ? 'Kinderfreundlich ✓' : 'Für Kinder? Markieren'}</button>` : ''}
@@ -2603,7 +2635,7 @@ document.addEventListener('submit', e => {
       hiit: fd.get('hiit') === '1', pilates: fd.get('pil') === '1', athletik: fd.get('ath') === '1', mobil: fd.get('mob') === '1', trainTime: String(fd.get('ttime') || '18:00'), vbDays: fd.getAll('vb').map(Number), beachDays: fd.getAll('bv').map(Number), season: fd.get('season') === '1',
     };
     if (!p.shopDays.length) p.shopDays = [5];
-    for (const k of ['loc', 'pollen', 'lifeGoal']) if (old && old[k] !== undefined && p[k] === undefined) p[k] = old[k]; // Einstellungen von anderen Seiten behalten
+    for (const k of ['loc', 'pollen', 'lifeGoal', 'srcOff', 'planStart']) if (old && old[k] !== undefined && p[k] === undefined) p[k] = old[k]; // Einstellungen von anderen Seiten behalten
     if (p.ziel === 'ab' && p.goal >= p.weight && !confirm('Dein Zielgewicht ist nicht niedriger als dein aktuelles Gewicht. Trotzdem speichern?')) return;
     S.profile = p;
     if (!S.weights.length || Math.abs(currentWeight() - p.weight) > 0.01) {
@@ -2665,4 +2697,104 @@ function prepBlocks(c) {
 document.addEventListener('change', e => {
   if (e.target.name === 'mealprep') { const el = document.getElementById('prepdays'); if (el) el.hidden = e.target.value !== 'mix'; prepPreview(); }
   if (e.target.name === 'pd') prepPreview();
+});
+
+/* ---------- Plan neu beginnen (Startdatum für Essensplan & Einkauf) ---------- */
+function openStart() {
+  const t = today(), p = planStart(), opt = (d, l) => `<button class="btn mvopt" data-act="startSet" data-date="${iso(d)}"><b>${l}</b><span class="small muted">${DAYS_LONG[wd(d)]}, ${dm(d)}</span></button>`;
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">🚀 Plan neu beginnen</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <p class="small muted">Ab dem gewählten Tag plant Leo die Gerichte neu und startet dort einen neuen Einkauf. Alles davor zählt nicht mehr – nicht auf der Einkaufsliste und nicht in der Wochenbilanz. Gilt für den ganzen Haushalt.</p>
+    ${p && p >= iso(t) ? `<p class="info">Aktuell startet der Plan am <b>${dayLabel(parse(p))}</b>.</p>` : ''}
+    ${opt(t, 'Heute beginnen')}${opt(addDays(t, 1), 'Morgen beginnen')}${opt(addDays(t, 2), 'Übermorgen beginnen')}
+    <div class="row" style="margin-top:10px"><input type="date" id="startDate" min="${iso(t)}" value="${iso(addDays(t, 3))}" style="flex:1"><button class="btn" data-act="startSet" data-date="">Ab diesem Tag</button></div>
+    ${p && p >= iso(t) ? '<div class="row" style="margin-top:10px"><button class="btn" data-act="startClear">Startdatum entfernen</button></div>' : ''}</div>`;
+  $('#modal').classList.remove('hidden'); document.body.classList.add('noscroll');
+}
+function setPlanStart(ds) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ds) || ds < iso(today())) { alert('Bitte einen Tag ab heute wählen.'); return; }
+  if (!confirm(`Plan ab ${DAYS_LONG[wd(parse(ds))]}, ${dm(parse(ds))} neu beginnen?\n\nDie Gerichte ab diesem Tag werden neu geplant, dort beginnt auch ein neuer Einkauf. Tage davor zählen nicht mehr für Einkaufsliste und Bilanz.`)) return;
+  setHH('planStart', ds);
+  const wk0 = weekKey(parse(ds));
+  for (const wk of Object.keys(S.meals)) {
+    if (wk < wk0) continue;
+    if (wk > wk0) { delete S.meals[wk]; continue; }
+    const old = S.meals[wk]; genMeals(wk); // Starttag-Woche: Tage vor dem Start unverändert lassen
+    S.meals[wk].days.forEach((d, i) => { if (iso(addDays(parse(wk), i)) < ds) S.meals[wk].days[i] = old.days[i]; });
+  }
+  period = null; save(); closeModal(); render();
+  toast(`🚀 Plan startet am ${dayLabel(parse(ds))} – die Einkaufsliste beginnt dort neu.`);
+}
+
+/* ---------- Gericht spontan einschieben ---------- */
+const INS = { ds: '', t: '', q: '', id: '' };
+function insResults() {
+  const words = INS.q.toLowerCase().split(/\s+/).filter(Boolean), veg = S.profile.diet === 'veg';
+  const list = RECIPES.filter(r => !['drink', 'beilage'].includes(r.t) && (!veg || r.veg) && !S.ban[r.id])
+    .filter(r => !words.length || words.every(w => (r.n + ' ' + r.ing.map(([k]) => ING[k] ? ING[k].n : k).join(' ')).toLowerCase().includes(w)))
+    .sort((a, b) => (S.fav[b.id] ? 1 : 0) - (S.fav[a.id] ? 1 : 0) || a.n.localeCompare(b.n, 'de')).slice(0, 30);
+  return list.map(r => `<button class="btn mvopt ${INS.id === r.id ? 'on' : ''}" data-act="insPick" data-id="${r.id}"><b>${S.fav[r.id] ? '⭐ ' : ''}${r.n}</b><span class="small muted">${(MEALTYPES.find(m => m.id === r.t) || { n: r.cake ? 'Kuchen' : 'Genuss' }).n} · ${num(nut(r).k)} kcal · ${r.min} Min.</span></button>`).join('') || '<p class="small muted">Nichts gefunden – anderen Begriff probieren.</p>';
+}
+// Ab dem gewählten Tag die Plätze dieser Mahlzeit (in geplanten Wochen) der Reihe nach
+function insChain(ds, type) {
+  const out = [], start = parse(ds), last = Object.keys(S.meals).sort().pop();
+  const end = addDays(parse(last > weekKey(start) ? last : weekKey(start)), 6);
+  for (let d = start; d <= end; d = addDays(d, 1)) if (slotsFor(d).some(m => m.id === type) && !isSkipped(d, type)) out.push(d);
+  return out;
+}
+function openInsert(ds, type) {
+  const d = parse(ds), slots = slotsFor(d);
+  INS.ds = ds; INS.t = type && slots.some(m => m.id === type) ? type : (slots.find(m => m.id === 'abend') || slots[0] || {}).id || ''; INS.id = '';
+  const days = Array.from({ length: 7 }, (_, k) => addDays(today(), k)).filter(x => slotsFor(x).length);
+  if (!days.length) { alert('In den nächsten Tagen ist nichts geplant – zuerst den Plan beginnen.'); return; }
+  if (!days.some(x => iso(x) === INS.ds)) { INS.ds = iso(days[0]); INS.t = (slotsFor(days[0]).find(m => m.id === 'abend') || slotsFor(days[0])[0]).id; }
+  const dd = parse(INS.ds);
+  $('#modal').innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <div class="row spread"><h2 style="margin:0">➕ Gericht einschieben</h2><button class="btn icon" data-act="close" aria-label="Schließen">✕</button></div>
+    <p class="small muted">Lust auf etwas anderes, z. B. Pfannkuchen? Gericht suchen, Tag und Mahlzeit wählen – dann ersetzen oder einschieben (die geplanten Gerichte rücken einen Tag nach hinten, nichts geht verloren außer dem letzten geplanten).</p>
+    <div class="form-grid"><label class="f">Tag<select id="insDay">${days.map(x => `<option value="${iso(x)}" ${iso(x) === INS.ds ? 'selected' : ''}>${dayLabel(x)}${iso(x) === iso(today()) ? ' (heute)' : ''}</option>`).join('')}</select></label>
+      <label class="f">Mahlzeit<select id="insType">${slotsFor(dd).map(m => `<option value="${m.id}" ${m.id === INS.t ? 'selected' : ''}>${m.icon} ${m.n}</option>`).join('')}</select></label></div>
+    <p class="small" id="insNow" style="margin:6px 0">Geplant: <b>${R(mealDay(dd)[INS.t]).n}</b></p>
+    <input type="search" id="insQ" placeholder="Suchen, z. B. Pfannkuchen, Lachs …" autocomplete="off" value="${INS.q.replace(/"/g, '')}" style="width:100%">
+    <div id="insList" class="inslist">${insResults()}</div>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="insDo" data-m="replace" disabled>🔁 Ersetzen</button><button class="btn" data-act="insDo" data-m="shift" disabled>➡️ Einschieben</button></div>
+    <p class="small muted" id="insHint" style="margin-bottom:0"></p></div>`;
+  $('#modal').classList.remove('hidden'); document.body.classList.add('noscroll');
+  insHint();
+}
+function insHint() {
+  const prepBlock = prepOn() && INS.t === 'mittag', btns = document.querySelectorAll('[data-act="insDo"]');
+  btns.forEach(b => { b.disabled = !INS.id || (b.dataset.m === 'shift' && prepBlock); });
+  const h = $('#insHint'); if (!h) return;
+  h.textContent = prepBlock ? '🥡 Bei Meal-Prep-Mittagessen geht nur „Ersetzen“ – der ganze Vorkoch-Block bekommt das neue Gericht.' : INS.id ? `„Einschieben“: ${R(mealDay(parse(INS.ds))[INS.t]).n} und die folgenden ${(MEALTYPES.find(m => m.id === INS.t) || {}).n || ''}-Gerichte rücken je einen Tag weiter.` : 'Erst ein Gericht antippen.';
+}
+function doInsert(mode) {
+  const ds = INS.ds, type = INS.t, id = INS.id, r = R(id); if (!r || !type) return;
+  const snap = JSON.stringify(S.meals), date = parse(ds), affected = new Set([iso(periodStart(date))]);
+  if (mode === 'replace') setMeal(date, type, id);
+  else {
+    const chain = insChain(ds, type); let carry = id;
+    for (const d of chain) { const day = mealDay(d), prev = day[type]; day[type] = carry; if (day.eaten) delete day.eaten[type]; carry = prev; affected.add(iso(periodStart(d))); }
+    save();
+  }
+  closeModal(); keepRender();
+  for (const p of affected) notifyShortfall(p);
+  undoToast(`➕ „${r.n}“ ${mode === 'replace' ? 'eingeplant' : 'eingeschoben – der Rest rückt nach'} (${dayLabel(date)}).`, () => { S.meals = JSON.parse(snap); save(); keepRender(); toast('↩ Rückgängig gemacht.'); });
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act="startOpen"],[data-act="startSet"],[data-act="startClear"],[data-act="insOpen"],[data-act="insPick"],[data-act="insDo"]');
+  if (!t) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  const a = t.dataset.act;
+  if (a === 'startOpen') openStart();
+  else if (a === 'startSet') setPlanStart(t.dataset.date || ($('#startDate') || {}).value || '');
+  else if (a === 'startClear') { setHH('planStart', ''); save(); closeModal(); period = null; render(); toast('Startdatum entfernt.'); }
+  else if (a === 'insOpen') { INS.q = ''; openInsert(t.dataset.date || iso(today()), t.dataset.t); }
+  else if (a === 'insPick') { INS.id = t.dataset.id; document.querySelectorAll('#insList .mvopt').forEach(b => b.classList.toggle('on', b === t)); insHint(); }
+  else if (a === 'insDo') doInsert(t.dataset.m);
+}, true);
+document.addEventListener('input', e => { if (e.target.id === 'insQ') { INS.q = e.target.value; $('#insList').innerHTML = insResults(); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'insDay') { INS.ds = e.target.value; const s = slotsFor(parse(INS.ds)); if (!s.some(m => m.id === INS.t)) INS.t = (s.find(m => m.id === 'abend') || s[0]).id; const keep = INS.id, q = INS.q; openInsert(INS.ds, INS.t); INS.id = keep; INS.q = q; $('#insList').innerHTML = insResults(); insHint(); }
+  if (e.target.id === 'insType') { INS.t = e.target.value; $('#insNow').innerHTML = `Geplant: <b>${R(mealDay(parse(INS.ds))[INS.t]).n}</b>`; insHint(); }
 });

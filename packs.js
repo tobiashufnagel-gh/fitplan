@@ -170,9 +170,9 @@ async function importPackFile(file) {
   offerReplan();
 }
 // Nach dem Import: Essensplan ab morgen neu würfeln, damit die neuen Rezepte gleich vorkommen
-function offerReplan() {
+function offerReplan(what = 'mit den neuen Rezepten') {
   if (!S.profile) return;
-  if (!confirm('Essensplan ab morgen mit den neuen Rezepten neu planen?\n\nVergangene Tage und heute bleiben, wie sie sind. Bereits Eingekauftes bleibt abgehakt – die Einkaufsliste zeigt danach nur, was zusätzlich fehlt.')) return;
+  if (!confirm(`Essensplan ab morgen ${what} neu planen?\n\nVergangene Tage und heute bleiben, wie sie sind. Bereits Eingekauftes bleibt abgehakt – die Einkaufsliste zeigt danach nur, was zusätzlich fehlt.`)) return;
   const cur = weekKey(new Date()), t = iso(today());
   for (const wk of Object.keys(S.meals)) {
     if (wk < cur) continue;
@@ -206,6 +206,62 @@ async function removePack(code) {
   });
   save(); render();
 }
+
+/* ---------- Rezeptlisten im Essensplan: an/aus + alle als Favorit ---------- */
+const MT_SHORT = { fruehstueck: 'Frühstück', mittag: 'Mittag', abend: 'Abend', snack: 'Snack' };
+function srcLists() {
+  const m = new Map();
+  for (const r of RECIPES) { const k = listKey(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  return [...m.entries()].sort((a, b) => (a[0].startsWith('🐆') ? -1 : b[0].startsWith('🐆') ? 1 : a[0].localeCompare(b[0], 'de')));
+}
+function srcCard() {
+  const lists = srcLists(), off = srcOff();
+  if (lists.length < 2) return '';
+  const veg = S.profile.diet === 'veg';
+  // Reicht die Auswahl? Pro Mahlzeit zählen, was aus den eingeschalteten Listen übrig bleibt
+  const short = (S.profile.meals === 4 ? ['fruehstueck', 'mittag', 'abend', 'snack'] : ['fruehstueck', 'mittag', 'abend']).map(t => {
+    const n = RECIPES.filter(r => r.t === t && !r.cake && !S.ban[r.id] && (!veg || r.veg) && !off.includes(listKey(r))).length;
+    return n < SRC_MIN ? `${MT_SHORT[t]}: ${n}` : null;
+  }).filter(Boolean);
+  const rows = lists.map(([k, rs]) => {
+    const on = !off.includes(k), favN = rs.filter(r => S.fav[r.id]).length, allFav = favN === rs.length;
+    const esc = k.replace(/"/g, '&quot;');
+    return `<div class="srcrow"><label class="tgl"><input type="checkbox" role="switch" data-src="${esc}" ${on ? 'checked' : ''}><span class="tsw" aria-hidden="true"></span>
+      <span class="tlb"><b>${k}</b><span>${rs.length} Rezepte${favN ? ` · ⭐ ${favN}` : ''}${on ? '' : ' · nicht im Plan'}</span></span></label>
+      <button class="btn small ${allFav ? 'on' : ''}" data-act="srcFav" data-k="${esc}" title="${allFav ? 'Favoriten dieser Liste entfernen' : 'Alle Rezepte dieser Liste als Favorit markieren'}">${allFav ? '★ Alle Favorit' : '☆ Alle als Favorit'}</button></div>`;
+  }).join('');
+  return `<div class="card"><h2>🍽️ Rezeptlisten im Essensplan</h2>
+    <p class="small muted">Gilt für den ganzen Haushalt und wirkt sofort. Ausgeschaltete Listen bleiben im Rezeptbuch, werden aber nicht mehr eingeplant. „☆ Alle als Favorit“ markiert jedes Rezept der Liste mit ⭐ – Favoriten plant Leo deutlich öfter ein.</p>
+    ${rows}
+    ${short.length ? `<p class="small warnline">⚠️ Wenig Auswahl in den gewählten Listen (${short.join(', ')} Rezepte). Damit sich nichts ständig wiederholt, ergänzt Leo dort mit Rezepten aus den anderen Listen.</p>` : ''}</div>`;
+}
+document.addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.src;
+  if (k == null) return;
+  const off = new Set(srcOff());
+  if (e.target.checked) off.delete(k); else off.add(k);
+  if (RECIPES.every(r => off.has(listKey(r)))) { e.target.checked = true; alert('Mindestens eine Rezeptliste muss eingeschaltet bleiben.'); return; }
+  setHH('srcOff', [...off]); save(); render();
+  toast(e.target.checked ? `✅ ${k} wird wieder eingeplant.` : `⏸️ ${k} wird nicht mehr eingeplant.`);
+  offerReplan('mit den gewählten Rezeptlisten');
+});
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act="srcFav"]');
+  if (!t) return;
+  e.stopImmediatePropagation();
+  const k = t.dataset.k, rs = RECIPES.filter(r => listKey(r) === k), allFav = rs.every(r => S.fav[r.id]);
+  if (allFav) {
+    if (!confirm(`Bei allen ${rs.length} Rezepten aus „${k}“ den Favoriten-Stern entfernen?`)) return;
+    for (const r of rs) delete S.fav[r.id];
+    save(); render(); toast(`☆ Favoriten aus „${k}“ entfernt.`);
+  } else {
+    const n = rs.filter(r => !S.fav[r.id]).length;
+    if (rs.length > 40 && !confirm(`Wirklich alle ${rs.length} Rezepte aus „${k}“ als Favorit markieren?\n\nBei so vielen Favoriten verliert der Stern seine Wirkung etwas.`)) return;
+    for (const r of rs) S.fav[r.id] = true;
+    save(); render(); toast(`⭐ ${n} Rezepte aus „${k}“ als Favorit markiert.`);
+  }
+  offerReplan('mit den neuen Favoriten');
+}, true);
 
 function packsCard() {
   const list = S.packs || [];

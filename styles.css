@@ -1161,3 +1161,13 @@ html.light .tag.dg { background: #e2f1fb; color: #1b5e8a; }
 .dgtip { margin: 10px 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); }
 .dgtip summary { cursor: pointer; }
 .dgtip p { margin: 6px 0 2px; }
+
+/* Rezeptlisten im Essensplan */
+.srcrow { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
+.srcrow .tgl { flex: 1; border-bottom: 0; min-width: 0; }
+.srcrow .btn { flex: 0 0 auto; white-space: nowrap; }
+.warnline { color: var(--warn); margin: 10px 0 0; }
+
+.btn.small { padding: 6px 10px; font-size: .82rem; min-height: 34px; }
+
+.inslist { max-height: 42vh; overflow-y: auto; margin-top: 8px; }

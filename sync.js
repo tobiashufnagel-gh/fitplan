@@ -20,7 +20,7 @@ function fromMap(p, m) {
   if (p === 'shopExtra') return items.map(x => x[1]).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return Object.fromEntries(items);
 }
-const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'dg', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot'];
+const HH_KEYS = ['diet', 'meals', 'meat', 'mealprep', 'persons', 'breakfast', 'breakfastId', 'cake', 'tm6', 'dg', 'quick', 'med', 'tofu', 'kids', 'shopDays', 'prot', 'srcOff', 'planStart'];
 const KEY = 'fitplan_household';
 let MID = localStorage.getItem('fitplan_member');
 if (!MID) { MID = 'm' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join(''); localStorage.setItem('fitplan_member', MID); }
